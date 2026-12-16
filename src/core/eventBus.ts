@@ -1,11 +1,7 @@
-/** Tiny typed event bus: the only channel between the React UI and the Phaser world. */
-export type CameraMode = 'navigation' | 'exploration';
-
+/** Tiny typed event bus: the channel between the React UI and the Phaser world. */
 interface EventMap {
-  /** World -> UI: the camera mode changed. */
-  'camera:mode': CameraMode;
-  /** UI -> World: switch between the whole-courtyard view and the close view. */
-  'camera:toggle': null;
+  /** World -> UI: the camera zoom (screen pixels per meter) changed. For upcoming HUD elements. */
+  'camera:zoom': number;
 }
 
 type Handler<K extends keyof EventMap> = (payload: EventMap[K]) => void;
