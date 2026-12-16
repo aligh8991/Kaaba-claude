@@ -161,6 +161,16 @@ body {
   pointer-events: auto;
 }
 
+.camera-btn {
+  position: absolute;
+  inset-inline-end: 12px;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+
+.notice p {
+  margin: 0;
+}
+
 .notice {
   position: absolute;
   inset-inline: 12px;
