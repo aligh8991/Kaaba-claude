@@ -35,8 +35,12 @@ export const COURTYARD_OUTLINE: readonly Point[] = [
   { x: -57.5, y: -47.5 },
 ];
 
-/** Kaaba footprint (published sources vary; roughly 12 m x 10.5 m). */
-export const KAABA = { width: 12, depth: 10.5, rotationDeg: 0 } as const;
+/**
+ * Kaaba footprint (published sources vary; roughly 12 m x 10.5 m). The width runs along the DOOR face.
+ * rotationDeg turns the building on the map so two faces show in the 3/4 view; -30 is PROVISIONAL
+ * and must be replaced by the verified angle from a north-up satellite image.
+ */
+export const KAABA = { width: 12, depth: 10.5, rotationDeg: -30 } as const;
 
 /**
  * Everything that blocks walking. The Hijr Ismail wall and the Maqam Ibrahim enclosure
