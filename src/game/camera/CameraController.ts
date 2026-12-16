@@ -1,10 +1,11 @@
 import type Phaser from 'phaser';
 import { eventBus } from '../../core/eventBus';
+import { PIXEL_RATIO } from '../render/pixelRatio';
 
-/** Closest zoom, in screen pixels per meter. */
-const MAX_ZOOM = 30;
+/** Closest zoom, in device pixels per meter. */
+const MAX_ZOOM = 22 * PIXEL_RATIO;
 /** From this zoom upward the camera fully follows the player. */
-const FOLLOW_ZOOM = 14;
+const FOLLOW_ZOOM = 14 * PIXEL_RATIO;
 /** How quickly the zoom and camera center catch up with their targets (smaller = snappier). */
 const SMOOTH_MS = 90;
 
