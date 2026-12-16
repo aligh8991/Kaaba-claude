@@ -1,5 +1,4 @@
 import Phaser from 'phaser';
-import { eventBus } from '../../core/eventBus';
 import { CameraController } from '../camera/CameraController';
 import { FloorView } from '../entities/FloorView';
 import { KaabaView } from '../entities/KaabaView';
@@ -37,6 +36,8 @@ export class WorldScene extends Phaser.Scene {
   private marker!: Phaser.GameObjects.Arc;
   private floorView!: FloorView;
   private kaabaView!: KaabaView;
+  private pinchStartDistance: number | null = null;
+  private gestureHadPinch = false;
 
   constructor() {
     super('WorldScene');
@@ -64,18 +65,21 @@ export class WorldScene extends Phaser.Scene {
     this.cameraController = new CameraController(this, this.player.container, () => this.fitZoom());
     this.cameraController.start();
 
+    this.input.addPointer(1); // second finger for pinch zoom
     this.input.on(Phaser.Input.Events.POINTER_UP, this.handlePointerUp, this);
+    this.input.on(Phaser.Input.Events.POINTER_WHEEL, this.handleWheel, this);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize, this);
-    const offToggle = eventBus.on('camera:toggle', () => this.cameraController.toggle());
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      offToggle();
       this.input.off(Phaser.Input.Events.POINTER_UP, this.handlePointerUp, this);
+      this.input.off(Phaser.Input.Events.POINTER_WHEEL, this.handleWheel, this);
       this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize, this);
     });
   }
 
   update(_time: number, delta: number): void {
+    this.updatePinch();
+    this.cameraController.update(delta);
     const zoom = this.cameras.main.zoom;
     this.player.update(delta, zoom);
     this.floorView.update(zoom);
@@ -83,7 +87,33 @@ export class WorldScene extends Phaser.Scene {
     this.marker.setScale(Math.max(1, MARKER_MIN_SCREEN_RADIUS_PX / (zoom * MARKER_RADIUS_M)));
   }
 
+  /** Two fingers down = pinch zoom. */
+  private updatePinch(): void {
+    const { pointer1, pointer2 } = this.input;
+    if (pointer1.isDown && pointer2.isDown) {
+      const distance = Phaser.Math.Distance.Between(pointer1.x, pointer1.y, pointer2.x, pointer2.y);
+      if (this.pinchStartDistance === null) {
+        this.pinchStartDistance = Math.max(distance, 1);
+        this.gestureHadPinch = true;
+        this.cameraController.beginPinch();
+      } else {
+        this.cameraController.updatePinch(distance / this.pinchStartDistance);
+      }
+    } else {
+      this.pinchStartDistance = null;
+    }
+  }
+
+  private handleWheel(_pointer: Phaser.Input.Pointer, _over: unknown, _dx: number, dy: number): void {
+    this.cameraController.zoomBy(dy < 0 ? 1.15 : 1 / 1.15);
+  }
+
   private handlePointerUp(pointer: Phaser.Input.Pointer): void {
+    // A pinch is not a tap: ignore the finger lifts that end it.
+    if (this.gestureHadPinch) {
+      if (!this.input.pointer1.isDown && !this.input.pointer2.isDown) this.gestureHadPinch = false;
+      return;
+    }
     // Ignore drags and long presses; only quick taps move the player.
     if (pointer.getDistance() > MAX_TAP_MOVE_PX || pointer.getDuration() > MAX_TAP_MS) return;
     const target: Point = { x: pointer.worldX, y: pointer.worldY };
