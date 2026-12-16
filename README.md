@@ -3,7 +3,7 @@
 Interactive educational encyclopedia set in a pixel-art recreation of the Masjid al-Haram inner courtyard.
 Portrait-first mobile browser app: React + TypeScript + Phaser, built with Vite, deployed to GitHub Pages by GitHub Actions.
 
-Status: **Foundation, app shell (English/Arabic + RTL) and world engine** (collisions, tap-to-move pathfinding, two camera views). The map itself is a provisional placeholder.
+Status: **Foundation, app shell (English/Arabic + RTL), world engine and the first procedural art (the Kaaba)**. The courtyard map and floor are still provisional placeholders.
 
 ## Run locally
 
@@ -40,6 +40,10 @@ src/
     scenes/WorldScene.ts  Courtyard scene: drawing, tap input, player, camera
     camera/               Navigation (whole courtyard) and exploration (close) views
     entities/Player.ts    Placeholder player that walks along a path
+    entities/KaabaView.ts Shows the Kaaba art (picks a texture by zoom, sorts it against the player)
+    art/                  Procedural micropixel art drawn by code (no image files)
+      kaabaArt.ts           The Kaaba: kiswah, gold band, door curtain, roof, shadow
+      pixelUtils.ts         Seeded randomness, crisp-edge and grain helpers
     world/worldData.ts    World data in meters (Kaaba center = origin). Provisional values.
     world/NavGrid.ts      Walkable/blocked grid built from the world data
     world/pathfinding.ts  A* pathfinding with path smoothing
@@ -67,6 +71,6 @@ Open the site with `?debug=nav` at the end of the address to see blocked ground 
 
 ## Next milestones
 
-3. Procedural micropixel art, characters, NPCs, day/night (Makkah time), audio.
+3. More procedural art (courtyard floor, arcades, Hijr Ismail, Maqam Ibrahim), characters, NPCs, day/night (Makkah time), audio.
 4. Interactions and educational content, Quran reader, search.
 5. Accounts and sync (Supabase free tier), then testing and release.
