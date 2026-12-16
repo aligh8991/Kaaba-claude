@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { CameraController } from '../camera/CameraController';
 import { FloorView } from '../entities/FloorView';
 import { KaabaView } from '../entities/KaabaView';
+import { PIXEL_RATIO } from '../render/pixelRatio';
 import { Player } from '../entities/Player';
 import { NavGrid } from '../world/NavGrid';
 import { findPath } from '../world/pathfinding';
@@ -19,9 +20,9 @@ const COLORS = {
   marker: 0x1f4b4a,
 } as const;
 
-const MAX_TAP_MOVE_PX = 12;
+const MAX_TAP_MOVE_PX = 12 * PIXEL_RATIO;
 const MAX_TAP_MS = 600;
-const MARKER_MIN_SCREEN_RADIUS_PX = 8;
+const MARKER_MIN_SCREEN_RADIUS_PX = 8 * PIXEL_RATIO;
 const MARKER_RADIUS_M = 0.8;
 
 /**
