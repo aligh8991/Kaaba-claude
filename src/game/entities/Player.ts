@@ -15,7 +15,6 @@ export class Player {
     const body = scene.add.circle(0, 0, PLAYER_RADIUS_M, 0xfdfbf4);
     body.setStrokeStyle(PLAYER_RADIUS_M * 0.3, 0x17130f);
     this.container = scene.add.container(start.x, start.y, [shadow, body]);
-    this.container.setDepth(10);
   }
 
   get position(): Point {
@@ -37,6 +36,7 @@ export class Player {
   /** Advances along the path. `cameraZoom` keeps the figure readable at any zoom level. */
   update(deltaMs: number, cameraZoom: number): void {
     this.container.setScale(Math.max(1, MIN_SCREEN_RADIUS_PX / (cameraZoom * PLAYER_RADIUS_M)));
+    this.container.setDepth(this.container.y); // lower on screen = in front
     if (!this.isMoving) return;
 
     let budget = (PLAYER_SPEED_MPS * deltaMs) / 1000;
