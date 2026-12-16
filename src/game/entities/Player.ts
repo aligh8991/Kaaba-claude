@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
+import { PIXEL_RATIO } from '../render/pixelRatio';
 import { PLAYER_RADIUS_M, PLAYER_SPEED_MPS, type Point } from '../world/worldData';
 
 /** Smallest on-screen radius (in pixels) so the player stays visible when zoomed out. */
-const MIN_SCREEN_RADIUS_PX = 6;
+const MIN_SCREEN_RADIUS_PX = 6 * PIXEL_RATIO;
 
 /** Placeholder player: a figure in white. Real character art and animation come later. */
 export class Player {

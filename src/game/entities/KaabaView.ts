@@ -1,11 +1,13 @@
 import type Phaser from 'phaser';
 import { LodImage, type LodLevel } from '../art/LodImage';
 import { kaabaGeometry, renderKaabaTexture } from '../art/kaabaArt';
+import { PIXEL_RATIO } from '../render/pixelRatio';
 
-// A coarse texture when zoomed out (sharper, no shimmer) and a fine one when zoomed in.
+// Coarse when zoomed out (no shimmer), fine when zoomed in.
 const LEVELS: readonly LodLevel[] = [
-  { ppm: 10, belowZoom: 9 },
-  { ppm: 40, belowZoom: Infinity },
+  { ppm: 10, belowZoom: 9 * PIXEL_RATIO },
+  { ppm: 40, belowZoom: 20 * PIXEL_RATIO },
+  { ppm: 80, belowZoom: Infinity },
 ];
 
 /** The Kaaba, depth-sorted against the player by the y of its lowest ground corner. */
