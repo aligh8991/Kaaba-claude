@@ -1,12 +1,12 @@
 import Phaser from 'phaser';
 import { eventBus } from '../../core/eventBus';
 import { CameraController } from '../camera/CameraController';
+import { KaabaView } from '../entities/KaabaView';
 import { Player } from '../entities/Player';
 import { NavGrid } from '../world/NavGrid';
 import { findPath } from '../world/pathfinding';
 import {
   COURTYARD_OUTLINE,
-  KAABA,
   NAV_CELL_M,
   OBSTACLES,
   PLAYER_RADIUS_M,
@@ -18,8 +18,6 @@ const COLORS = {
   background: 0xeadfc4,
   floor: 0xf6f0e0,
   edge: 0xb8892f,
-  kaaba: 0x17130f,
-  kaabaBand: 0xb8892f,
   marker: 0x1f4b4a,
 } as const;
 
@@ -38,6 +36,7 @@ export class WorldScene extends Phaser.Scene {
   private player!: Player;
   private cameraController!: CameraController;
   private marker!: Phaser.GameObjects.Arc;
+  private kaabaView!: KaabaView;
 
   constructor() {
     super('WorldScene');
@@ -53,11 +52,11 @@ export class WorldScene extends Phaser.Scene {
     });
 
     this.drawCourtyard();
-    this.drawKaaba();
+    this.kaabaView = new KaabaView(this);
     if (new URLSearchParams(window.location.search).get('debug') === 'nav') this.drawNavDebug();
 
     this.marker = this.add.circle(0, 0, MARKER_RADIUS_M).setStrokeStyle(MARKER_RADIUS_M * 0.35, COLORS.marker).setVisible(false);
-    this.marker.setFillStyle(COLORS.marker, 0.18).setDepth(5);
+    this.marker.setFillStyle(COLORS.marker, 0.18);
 
     this.player = new Player(this, SPAWN);
     this.player.onArrive = () => this.marker.setVisible(false);
@@ -79,6 +78,7 @@ export class WorldScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     const zoom = this.cameras.main.zoom;
     this.player.update(delta, zoom);
+    this.kaabaView.update(zoom);
     this.marker.setScale(Math.max(1, MARKER_MIN_SCREEN_RADIUS_PX / (zoom * MARKER_RADIUS_M)));
   }
 
@@ -90,7 +90,7 @@ export class WorldScene extends Phaser.Scene {
     if (!path) return;
     this.player.setPath(path);
     const end = path[path.length - 1];
-    this.marker.setPosition(end.x, end.y).setVisible(true);
+    this.marker.setPosition(end.x, end.y).setDepth(end.y).setVisible(true);
   }
 
   private handleResize(): void {
@@ -109,7 +109,7 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private drawCourtyard(): void {
-    const g = this.add.graphics();
+    const g = this.add.graphics().setDepth(-1000);
     const points = COURTYARD_OUTLINE.map((p) => new Phaser.Math.Vector2(p.x, p.y));
     g.fillStyle(COLORS.floor, 1);
     g.fillPoints(points, true);
@@ -117,18 +117,9 @@ export class WorldScene extends Phaser.Scene {
     g.strokePoints(points, true);
   }
 
-  private drawKaaba(): void {
-    const g = this.add.graphics();
-    g.setRotation(Phaser.Math.DegToRad(KAABA.rotationDeg));
-    g.fillStyle(COLORS.kaaba, 1);
-    g.fillRect(-KAABA.width / 2, -KAABA.depth / 2, KAABA.width, KAABA.depth);
-    g.lineStyle(0.5, COLORS.kaabaBand, 1);
-    g.strokeRect(-KAABA.width / 2 + 1.2, -KAABA.depth / 2 + 1.2, KAABA.width - 2.4, KAABA.depth - 2.4);
-  }
-
   /** Developer aid: open the site with ?debug=nav to see which ground is blocked. */
   private drawNavDebug(): void {
-    const g = this.add.graphics().setDepth(20);
+    const g = this.add.graphics().setDepth(1e6);
     g.fillStyle(0xc0392b, 0.28);
     const { cols, rows, cellSize, minX, minY } = this.grid;
     for (let cy = 0; cy < rows; cy++) {
