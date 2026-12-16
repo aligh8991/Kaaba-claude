@@ -41,7 +41,8 @@ src/
     camera/               Pinch-to-zoom camera: whole courtyard when zoomed out, follows the player when zoomed in
     entities/Player.ts    Placeholder player that walks along a path
     entities/KaabaView.ts Shows the Kaaba art (sorted against the player)
-    entities/FloorView.ts Shows the courtyard floor art
+    entities/FloorView.ts Shows the courtyard floor art (plus sharp vector slab seams)
+    render/pixelRatio.ts  The game renders at the screen's real pixel density for sharpness
     art/                  Procedural micropixel art drawn by code (no image files)
       kaabaArt.ts           The Kaaba: kiswah, gold band, door curtain, roof, shadow
       floorArt.ts           The marble courtyard floor: slabs, tone, veins, edge band
@@ -55,6 +56,16 @@ tests/                  Collision and pathfinding tests (vitest)
   settings/             Device settings storage (separate from learning progress)
   styles/global.css     Design tokens and styles (logical properties for RTL)
 ```
+
+## Map orientation
+
+World data is measured on a north-up satellite view. `WORLD_ROTATION_DEG` in `src/game/world/worldData.ts` rotates the whole
+layout on screen. At `92.5` the Kaaba's door and Black Stone face the player; set it to `0` for true north-up.
+
+## Planned: enterable station buildings
+
+Stations (library, Quran, prayer and others) are buildings with interiors. Entrances sit in the galleries around the courtyard
+(the courtyard itself gets no invented buildings) and lead to separate interior scenes with their own maps and interactable objects.
 
 ## Debugging
 
