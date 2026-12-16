@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { eventBus } from '../../core/eventBus';
 import { CameraController } from '../camera/CameraController';
+import { FloorView } from '../entities/FloorView';
 import { KaabaView } from '../entities/KaabaView';
 import { Player } from '../entities/Player';
 import { NavGrid } from '../world/NavGrid';
@@ -16,8 +17,6 @@ import {
 
 const COLORS = {
   background: 0xeadfc4,
-  floor: 0xf6f0e0,
-  edge: 0xb8892f,
   marker: 0x1f4b4a,
 } as const;
 
@@ -36,6 +35,7 @@ export class WorldScene extends Phaser.Scene {
   private player!: Player;
   private cameraController!: CameraController;
   private marker!: Phaser.GameObjects.Arc;
+  private floorView!: FloorView;
   private kaabaView!: KaabaView;
 
   constructor() {
@@ -51,7 +51,7 @@ export class WorldScene extends Phaser.Scene {
       clearance: PLAYER_RADIUS_M,
     });
 
-    this.drawCourtyard();
+    this.floorView = new FloorView(this);
     this.kaabaView = new KaabaView(this);
     if (new URLSearchParams(window.location.search).get('debug') === 'nav') this.drawNavDebug();
 
@@ -78,6 +78,7 @@ export class WorldScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     const zoom = this.cameras.main.zoom;
     this.player.update(delta, zoom);
+    this.floorView.update(zoom);
     this.kaabaView.update(zoom);
     this.marker.setScale(Math.max(1, MARKER_MIN_SCREEN_RADIUS_PX / (zoom * MARKER_RADIUS_M)));
   }
@@ -106,15 +107,6 @@ export class WorldScene extends Phaser.Scene {
     const margin = 1.15;
     const { width, height } = this.scale;
     return Math.min(width / (widthM * margin), height / (heightM * margin));
-  }
-
-  private drawCourtyard(): void {
-    const g = this.add.graphics().setDepth(-1000);
-    const points = COURTYARD_OUTLINE.map((p) => new Phaser.Math.Vector2(p.x, p.y));
-    g.fillStyle(COLORS.floor, 1);
-    g.fillPoints(points, true);
-    g.lineStyle(1.2, COLORS.edge, 1);
-    g.strokePoints(points, true);
   }
 
   /** Developer aid: open the site with ?debug=nav to see which ground is blocked. */
