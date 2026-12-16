@@ -15,8 +15,10 @@ import { addGrain, createCanvas, hardenAlpha, mulberry32 } from './pixelUtils';
 export const KAABA_HEIGHT_M = 13;
 /** How tall walls look on screen compared with their real height (3/4 view). */
 export const WALL_VIEW_SCALE = 0.7;
-/** Which way the sun-shadow falls on the marble (meters, screen directions). */
-const SHADOW_OFFSET: Point = { x: 2.8, y: 2.0 };
+/** Which way the sun-shadow falls on the marble (meters, screen directions). Light comes from the upper right. */
+const SHADOW_OFFSET: Point = { x: -2.8, y: 2.0 };
+/** Unit vector pointing toward the light. */
+const LIGHT: Point = { x: 0.552, y: -0.834 };
 
 const C = {
   kiswahDark: '#0d0b09',
@@ -37,18 +39,35 @@ function rotate(p: Point, deg: number): Point {
   return { x: p.x * Math.cos(a) - p.y * Math.sin(a), y: p.x * Math.sin(a) + p.y * Math.cos(a) };
 }
 
+export type FaceId = 'door' | 'hijrSide' | 'back' | 'stoneSide';
+
+export interface FaceGeometry {
+  id: FaceId;
+  /** Start and end of the face's bottom edge, left to right as seen from outside. */
+  from: Point;
+  to: Point;
+  /** Outward unit normal on screen. */
+  normal: Point;
+  /** True when the face turns toward the viewer (down the screen). */
+  visible: boolean;
+}
+
 export interface KaabaGeometry {
   /** Footprint corners on the ground, in meters: front-left, front-right, back-right, back-left. */
   base: [Point, Point, Point, Point];
   /** The same corners at roof height as they appear on screen. */
   roof: [Point, Point, Point, Point];
+  faces: FaceGeometry[];
   lift: number;
   /** Ground y of the lowest footprint corner: the y used for depth sorting against the player. */
   sortY: number;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 }
 
+let cachedGeometry: KaabaGeometry | null = null;
+
 export function kaabaGeometry(): KaabaGeometry {
+  if (cachedGeometry) return cachedGeometry;
   const hw = KAABA.width / 2;
   const hd = KAABA.depth / 2;
   const base = [
@@ -59,6 +78,19 @@ export function kaabaGeometry(): KaabaGeometry {
   ] as KaabaGeometry['base'];
   const lift = KAABA_HEIGHT_M * WALL_VIEW_SCALE;
   const roof = base.map((p) => ({ x: p.x, y: p.y - lift })) as KaabaGeometry['roof'];
+
+  const [fl, fr, br, bl] = base;
+  const face = (id: FaceId, from: Point, to: Point, localNormal: Point): FaceGeometry => {
+    const normal = rotate(localNormal, KAABA.rotationDeg);
+    return { id, from, to, normal, visible: normal.y > 0.02 };
+  };
+  const faces = [
+    face('door', fl, fr, { x: 0, y: 1 }),
+    face('hijrSide', fr, br, { x: 1, y: 0 }),
+    face('back', br, bl, { x: 0, y: -1 }),
+    face('stoneSide', bl, fl, { x: -1, y: 0 }),
+  ];
+
   const spout = mizabPoints(roof);
   const pts = [
     ...base,
@@ -67,9 +99,10 @@ export function kaabaGeometry(): KaabaGeometry {
     spout.tip,
   ];
   const margin = 0.8;
-  return {
+  cachedGeometry = {
     base,
     roof,
+    faces,
     lift,
     sortY: Math.max(...base.map((p) => p.y)),
     bounds: {
@@ -79,6 +112,7 @@ export function kaabaGeometry(): KaabaGeometry {
       maxY: Math.max(...pts.map((p) => p.y)) + margin,
     },
   };
+  return cachedGeometry;
 }
 
 function mizabPoints(roof: readonly Point[]): { root: Point; tip: Point; normal: Point } {
@@ -104,6 +138,8 @@ function goldGradient(ctx: Ctx, v0: number, v1: number): CanvasGradient {
 /** A gold panel filled with abstract script-like strokes (decorative only). */
 function scriptPanel(ctx: Ctx, u0: number, u1: number, v0: number, v1: number, rng: () => number): void {
   const h = v1 - v0;
+  ctx.fillStyle = 'rgba(0,0,0,0.6)'; // soft drop shadow so the gold looks raised
+  ctx.fillRect(u0 + 0.035, v0 - 0.035, u1 - u0, h);
   ctx.fillStyle = goldGradient(ctx, v0, v1);
   ctx.fillRect(u0, v0, u1 - u0, h);
 
@@ -137,6 +173,10 @@ function scriptPanel(ctx: Ctx, u0: number, u1: number, v0: number, v1: number, r
 }
 
 function medallion(ctx: Ctx, cu: number, cv: number, rx: number, ry: number): void {
+  ctx.fillStyle = 'rgba(0,0,0,0.6)';
+  ctx.beginPath();
+  ctx.ellipse(cu + 0.03, cv - 0.03, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
   ctx.fillStyle = goldGradient(ctx, cv - ry, cv + ry);
   ctx.beginPath();
   ctx.ellipse(cu, cv, rx, ry, 0, 0, Math.PI * 2);
@@ -223,15 +263,42 @@ function drawDoorCurtain(ctx: Ctx, rng: () => number): void {
 }
 
 /** Silver frame of the Black Stone, set at the corner (partly visible on the front face). */
-function drawBlackStone(ctx: Ctx): void {
+function drawBlackStone(ctx: Ctx, u: number): void {
   ctx.fillStyle = C.silver;
   ctx.beginPath();
-  ctx.ellipse(0.12, 1.5, 0.3, 0.42, 0, 0, Math.PI * 2);
+  ctx.ellipse(u, 1.5, 0.3, 0.42, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = C.stone;
   ctx.beginPath();
-  ctx.ellipse(0.12, 1.5, 0.19, 0.3, 0, 0, Math.PI * 2);
+  ctx.ellipse(u, 1.5, 0.19, 0.3, 0, 0, Math.PI * 2);
   ctx.fill();
+}
+
+/** Soft vertical folds in the cloth. */
+function drawFolds(ctx: Ctx, length: number, rng: () => number): void {
+  for (let u = 0.3; u < length; u += 0.9 + rng() * 0.8) {
+    const w = 0.35 + rng() * 0.4;
+    const g = ctx.createLinearGradient(u - w, 0, u + w, 0);
+    g.addColorStop(0, 'rgba(255,255,255,0)');
+    g.addColorStop(0.5, `rgba(255,255,255,${0.035 + rng() * 0.03})`);
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(u - w, 0, w * 2, KAABA_HEIGHT_M);
+  }
+}
+
+/** Darkening where the wall meets the ground, and a faint sheen at the top. */
+function drawAmbientOcclusion(ctx: Ctx, length: number): void {
+  const low = ctx.createLinearGradient(0, 0.4, 0, 2.4);
+  low.addColorStop(0, 'rgba(0,0,0,0.45)');
+  low.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = low;
+  ctx.fillRect(0, 0.4, length, 2.0);
+  const high = ctx.createLinearGradient(0, KAABA_HEIGHT_M - 1.2, 0, KAABA_HEIGHT_M);
+  high.addColorStop(0, 'rgba(255,255,255,0)');
+  high.addColorStop(1, 'rgba(255,255,255,0.07)');
+  ctx.fillStyle = high;
+  ctx.fillRect(0, KAABA_HEIGHT_M - 1.2, length, 1.2);
 }
 
 function drawPlinth(ctx: Ctx, length: number): void {
@@ -291,35 +358,33 @@ export function renderKaabaTexture(ppm: number): KaabaTexture {
   const originX = -minX * ppm;
   const originY = -minY * ppm;
   const { canvas, ctx } = createCanvas(width, height);
-  const [fl, fr, , bl] = geo.base;
+  const seeds: Record<FaceId, number> = { door: 23, stoneSide: 11, hijrSide: 31, back: 47 };
 
-  const faces: Array<{ setup: FaceSetup; shade: number; seed: number; front: boolean }> = [
-    { setup: { from: bl, to: fl, ppm, originX, originY }, shade: 0.34, seed: 11, front: false }, // left face
-    { setup: { from: fl, to: fr, ppm, originX, originY }, shade: 0.0, seed: 23, front: true }, // door face
-  ];
-
-  for (const face of faces) {
+  for (const face of geo.faces) {
+    if (!face.visible) continue;
     ctx.save();
-    const length = enterFace(ctx, face.setup);
+    const length = enterFace(ctx, { from: face.from, to: face.to, ppm, originX, originY });
     ctx.beginPath();
     ctx.rect(0, 0, length, KAABA_HEIGHT_M);
     ctx.clip();
-    const rng = mulberry32(face.seed);
+    const rng = mulberry32(seeds[face.id]);
     drawKiswahBase(ctx, length);
+    drawFolds(ctx, length, rng);
     drawHizam(ctx, length, rng);
-    if (face.front) {
+    if (face.id === 'door') {
       drawDoorCurtain(ctx, rng);
-      drawBlackStone(ctx);
-    } else {
+      drawBlackStone(ctx, 0.12); // Black Stone corner is the door face's left end
+    } else if (face.id === 'stoneSide') {
       for (let v = 2.4; v < 7.6; v += 1.1) medallion(ctx, length - 0.3, v, 0.2, 0.3); // column of small medallions
+      drawBlackStone(ctx, length - 0.12);
     }
     ctx.fillStyle = 'rgba(255,255,255,0.1)';
     ctx.fillRect(0, KAABA_HEIGHT_M - 0.08, length, 0.08); // lit top edge
     drawPlinth(ctx, length);
-    if (face.shade > 0) {
-      ctx.fillStyle = `rgba(0,0,0,${face.shade})`;
-      ctx.fillRect(0, 0, length, KAABA_HEIGHT_M);
-    }
+    drawAmbientOcclusion(ctx, length);
+    const lit = (face.normal.x * LIGHT.x + face.normal.y * LIGHT.y + 1) / 2;
+    ctx.fillStyle = `rgba(0,0,0,${(0.04 + 0.3 * (1 - lit)).toFixed(3)})`;
+    ctx.fillRect(0, 0, length, KAABA_HEIGHT_M);
     ctx.restore();
   }
 
@@ -330,6 +395,22 @@ export function renderKaabaTexture(ppm: number): KaabaTexture {
   ctx.closePath();
   ctx.fillStyle = C.roof;
   ctx.fill();
+  // Gentle lighter center so the roof does not look flat.
+  const cx = geo.roof.reduce((t, p) => t + p.x, 0) / 4;
+  const cy = geo.roof.reduce((t, p) => t + p.y, 0) / 4;
+  ctx.beginPath();
+  geo.roof.forEach((p, i) => {
+    const x = cx + (p.x - cx) * 0.82;
+    const y = cy + (p.y - cy) * 0.82;
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  });
+  ctx.closePath();
+  ctx.fillStyle = 'rgba(255,255,255,0.045)';
+  ctx.fill();
+  ctx.beginPath();
+  geo.roof.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+  ctx.closePath();
   ctx.lineJoin = 'miter';
   ctx.strokeStyle = C.roofRim;
   ctx.lineWidth = 0.22;
@@ -369,7 +450,7 @@ export function renderKaabaTexture(ppm: number): KaabaTexture {
     shadow.ctx.fill();
   }
   ctx.globalCompositeOperation = 'destination-over';
-  ctx.globalAlpha = 0.18;
+  ctx.globalAlpha = 0.2;
   ctx.drawImage(shadow.canvas, 0, 0);
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
