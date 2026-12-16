@@ -38,7 +38,7 @@ src/
     createGame.ts         Engine configuration
     PhaserGame.tsx        React host for the canvas
     scenes/WorldScene.ts  Courtyard scene: drawing, tap input, player, camera
-    camera/               Navigation (whole courtyard) and exploration (close) views
+    camera/               Pinch-to-zoom camera: whole courtyard when zoomed out, follows the player when zoomed in
     entities/Player.ts    Placeholder player that walks along a path
     entities/KaabaView.ts Shows the Kaaba art (sorted against the player)
     entities/FloorView.ts Shows the courtyard floor art
