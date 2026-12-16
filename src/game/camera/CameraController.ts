@@ -1,17 +1,26 @@
-import Phaser from 'phaser';
-import { eventBus, type CameraMode } from '../../core/eventBus';
+import type Phaser from 'phaser';
+import { eventBus } from '../../core/eventBus';
 
-const TRANSITION_MS = 700;
-const EASE = 'Sine.easeInOut';
-/** Pixels per meter in the close view (a phone then shows roughly 22 m across). */
-const EXPLORATION_ZOOM = 16;
+/** Closest zoom, in screen pixels per meter. */
+const MAX_ZOOM = 30;
+/** From this zoom upward the camera fully follows the player. */
+const FOLLOW_ZOOM = 14;
+/** How quickly the zoom and camera center catch up with their targets (smaller = snappier). */
+const SMOOTH_MS = 90;
+
+const smoothstep = (t: number): number => t * t * (3 - 2 * t);
+const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
 /**
- * Two camera views: "navigation" shows the whole courtyard, "exploration" follows the player up close.
- * Switching between them is animated.
+ * Continuous pinch zoom. Fully zoomed out shows the whole courtyard (navigation view);
+ * zooming in gradually shifts the view toward the player until the camera follows them (exploration view).
  */
 export class CameraController {
-  private current: CameraMode = 'navigation';
+  private target = 1;
+  private current = 1;
+  private center = { x: 0, y: 0 };
+  private lastFit = 1;
+  private pinchBase = 1;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -19,44 +28,62 @@ export class CameraController {
     private readonly getFitZoom: () => number,
   ) {}
 
-  get mode(): CameraMode {
-    return this.current;
-  }
-
-  /** Applies the starting view instantly. */
+  /** Applies the starting view instantly: the whole courtyard. */
   start(): void {
-    const cam = this.scene.cameras.main;
-    cam.stopFollow();
-    cam.setZoom(this.getFitZoom());
-    cam.centerOn(0, 0);
-    eventBus.emit('camera:mode', this.current);
+    this.lastFit = this.getFitZoom();
+    this.target = this.current = this.lastFit;
+    this.center = { x: 0, y: 0 };
+    this.apply();
   }
 
-  toggle(): void {
-    this.setMode(this.current === 'navigation' ? 'exploration' : 'navigation');
+  /** Multiplies the target zoom (mouse wheel and similar). */
+  zoomBy(factor: number): void {
+    this.setTarget(this.target * factor);
   }
 
-  setMode(mode: CameraMode): void {
-    const cam = this.scene.cameras.main;
-    this.current = mode;
-    cam.stopFollow();
-    if (mode === 'exploration') {
-      cam.pan(this.followTarget.x, this.followTarget.y, TRANSITION_MS, EASE, true);
-      cam.zoomTo(EXPLORATION_ZOOM, TRANSITION_MS, EASE, true, (_camera, progress) => {
-        if (progress === 1 && this.current === 'exploration') cam.startFollow(this.followTarget, true, 0.12, 0.12);
-      });
-    } else {
-      cam.pan(0, 0, TRANSITION_MS, EASE, true);
-      cam.zoomTo(this.getFitZoom(), TRANSITION_MS, EASE, true);
-    }
-    eventBus.emit('camera:mode', mode);
+  beginPinch(): void {
+    this.pinchBase = this.target;
   }
 
-  /** Keeps the whole-courtyard view fitted when the screen size changes. */
+  /** `ratio` is the current finger distance divided by the distance when the pinch began. */
+  updatePinch(ratio: number): void {
+    this.setTarget(this.pinchBase * ratio);
+  }
+
+  update(deltaMs: number): void {
+    const k = 1 - Math.exp(-deltaMs / SMOOTH_MS);
+    this.current += (this.target - this.current) * k;
+
+    const fit = this.lastFit;
+    const follow = smoothstep(clamp((this.current - fit) / (FOLLOW_ZOOM - fit), 0, 1));
+    const desiredX = this.followTarget.x * follow;
+    const desiredY = this.followTarget.y * follow;
+    // Follow the player closely once zoomed in; glide when switching.
+    const ck = follow > 0.99 ? 1 - Math.exp(-deltaMs / 60) : k;
+    this.center.x += (desiredX - this.center.x) * ck;
+    this.center.y += (desiredY - this.center.y) * ck;
+    this.apply();
+  }
+
+  /** Keeps the zoom limits right when the screen size changes. */
   handleResize(): void {
-    if (this.current !== 'navigation') return;
+    const fit = this.getFitZoom();
+    const wasZoomedOut = this.target <= this.lastFit * 1.01;
+    this.lastFit = fit;
+    this.target = wasZoomedOut ? fit : clamp(this.target, fit, MAX_ZOOM);
+    this.current = clamp(this.current, fit, MAX_ZOOM);
+    if (wasZoomedOut) this.current = fit;
+    this.apply();
+  }
+
+  private setTarget(zoom: number): void {
+    this.target = clamp(zoom, this.lastFit, MAX_ZOOM);
+  }
+
+  private apply(): void {
     const cam = this.scene.cameras.main;
-    cam.setZoom(this.getFitZoom());
-    cam.centerOn(0, 0);
+    cam.setZoom(this.current);
+    cam.centerOn(this.center.x, this.center.y);
+    eventBus.emit('camera:zoom', this.current);
   }
 }
