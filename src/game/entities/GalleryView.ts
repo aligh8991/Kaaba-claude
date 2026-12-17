@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { WALL_VIEW_SCALE } from '../art/kaabaArt';
-import { GALLERY, type GalleryEdge } from '../world/gallery';
+import { archPolygon, fill, frame, rect, type Frame, type V } from '../art/vectorShapes';
+import { GALLERY, type GalleryEdge, type StationDoor } from '../world/gallery';
 import type { Point } from '../world/worldData';
 
 /**
@@ -33,45 +34,21 @@ const C = {
   dome: 0xece8dc,
   domeShade: 0xc9c3b3,
   gold: 0xc79a3b,
+  door: 0x5b3d22,
   ringFloor: 0xe7dcc0,
   ringLine: 0xbfae86,
 } as const;
 
-type V = Phaser.Math.Vector2;
-type Frame = (u: number, v: number) => V;
-
 const vec = (p: Point): V => new Phaser.Math.Vector2(p.x, p.y);
 const lift = (p: Point, h: number): V => new Phaser.Math.Vector2(p.x, p.y - K * h);
 
-/** Maps (u along the edge, v up) to world meters, standing at `origin` and looking along `dir`. */
-const frame =
-  (origin: Point, dir: Point): Frame =>
-  (u, v) =>
-    new Phaser.Math.Vector2(origin.x + dir.x * u, origin.y + dir.y * u - K * v);
-
-function fill(g: Phaser.GameObjects.Graphics, color: number, pts: V[]): void {
-  g.fillStyle(color, 1);
-  g.fillPoints(pts, true);
-}
-
-function rect(at: Frame, u0: number, v0: number, u1: number, v1: number): V[] {
-  return [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)];
-}
-
-/** Pointed arch between uL and uR whose curve starts at height vSpring. */
-function archPolygon(at: Frame, uL: number, uR: number, vSpring: number): V[] {
-  const s = uR - uL;
-  const pts: V[] = [at(uL, 0), at(uL, vSpring)];
-  const steps = 10;
-  for (let i = 1; i <= steps; i++) {
-    const t = Math.PI - (Math.PI / 3) * (i / steps);
-    pts.push(at(uR + s * Math.cos(t), vSpring + s * Math.sin(t)));
+/** A small round plaque that marks a station entrance. */
+function plaque(at: Frame, cu: number, cv: number, r: number): V[] {
+  const pts: V[] = [];
+  for (let i = 0; i < 16; i++) {
+    const a = (Math.PI * 2 * i) / 16;
+    pts.push(at(cu + Math.cos(a) * r, cv + Math.sin(a) * r));
   }
-  for (let i = 1; i <= steps; i++) {
-    const t = Math.PI / 3 - (Math.PI / 3) * (i / steps);
-    pts.push(at(uL + s * Math.cos(t), vSpring + s * Math.sin(t)));
-  }
-  pts.push(at(uR, vSpring), at(uR, 0));
   return pts;
 }
 
@@ -130,7 +107,10 @@ interface Segment {
 export class GalleryView {
   private readonly segments: Segment[] = [];
 
-  constructor(private readonly scene: Phaser.Scene) {
+  constructor(
+    private readonly scene: Phaser.Scene,
+    private readonly doors: readonly StationDoor[],
+  ) {
     this.drawRingFloor();
     for (const edge of GALLERY.edges) {
       this.segments.push(edge.kind === 'far' ? this.buildFar(edge) : this.buildNear(edge));
@@ -170,6 +150,15 @@ export class GalleryView {
 
     const wall = this.graphics(minY - 0.6);
     fill(wall, C.wallInner, [vec(e.oa), vec(e.ob), lift(e.ob, WALL_H), lift(e.oa, WALL_H)]);
+    const doorsHere = this.doors.filter((d) => d.edgeIndex === e.index);
+    const outerLen = Math.hypot(e.ob.x - e.oa.x, e.ob.y - e.oa.y);
+    const atWall = frame(e.oa, e.dir);
+    for (const d of doorsHere) {
+      const uc = (outerLen * (d.bay + 0.5)) / e.bays;
+      fill(wall, C.gold, archPolygon(atWall, uc - 1.55, uc + 1.55, 3.0));
+      fill(wall, C.door, archPolygon(atWall, uc - 1.3, uc + 1.3, 3.0));
+      fill(wall, C.gold, rect(atWall, uc - 0.03, 0, uc + 0.03, 3.4));
+    }
     objects.push(wall);
 
     const roof = this.graphics(minY - 0.5);
@@ -183,9 +172,11 @@ export class GalleryView {
       const at = frame(origin, e.dir);
       fill(g, C.stone, rect(at, 0, 0, step, WALL_H));
       fill(g, C.stoneDark, rect(at, 0.7, 6.6, step - 0.7, 7.3)); // recessed panel above the arch
-      fill(g, C.stoneLight, archPolygon(at, 0.33, step - 0.33, SPRING_V)); // arch frame
+      const isDoorBay = doorsHere.some((d) => d.bay === j);
+      fill(g, isDoorBay ? C.gold : C.stoneLight, archPolygon(at, 0.33, step - 0.33, SPRING_V)); // arch frame (gold marks a station entrance)
       fill(g, C.dark, archPolygon(at, 0.55, step - 0.55, SPRING_V)); // opening into the arcade
       fill(g, C.floorGlimpse, rect(at, 0.55, 0, step - 0.55, 0.8));
+      if (isDoorBay) fill(g, C.gold, plaque(at, step / 2, 6.95, 0.38));
       column(g, at, 0);
       fill(g, C.stoneDark, rect(at, -0.1, 7.5, step + 0.1, 8.0)); // cornice
       fill(g, C.stoneLight, rect(at, -0.1, 8.0, step + 0.1, 8.12));
