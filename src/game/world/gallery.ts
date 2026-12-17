@@ -114,3 +114,33 @@ export function buildGallery(outline: readonly Point[], depth: number = GALLERY_
 }
 
 export const GALLERY: Gallery = buildGallery(COURTYARD_OUTLINE);
+
+/** An entrance in the gallery's back wall that leads into a station interior. */
+export interface StationDoor {
+  stationId: string;
+  edgeIndex: number;
+  /** Which bay of the edge the door sits behind. */
+  bay: number;
+  /** The doorway on the back wall. */
+  wall: Point;
+  /** Where the player stands to use the door. */
+  stand: Point;
+}
+
+/**
+ * Puts one door per station behind the middle bay of the longest camera-facing sides, so players meet them
+ * naturally as they walk the courtyard. If there are more stations than sides, doors share sides in other bays.
+ */
+export function assignDoors(edges: readonly GalleryEdge[], stationIds: readonly string[]): StationDoor[] {
+  const far = edges.filter((e) => e.kind === 'far' && e.normal.y < -0.3).sort((p, q) => q.length - p.length);
+  const pool = far.length > 0 ? far : [...edges].sort((p, q) => q.length - p.length);
+  return stationIds.map((stationId, i) => {
+    const edge = pool[i % pool.length];
+    const round = Math.floor(i / pool.length);
+    const bay = Math.min(edge.bays - 1, Math.floor(edge.bays / 2) + (round % 2 === 0 ? round : -round) * 2);
+    const t = (bay + 0.5) / edge.bays;
+    const wall = { x: edge.oa.x + (edge.ob.x - edge.oa.x) * t, y: edge.oa.y + (edge.ob.y - edge.oa.y) * t };
+    const stand = { x: wall.x - edge.normal.x * 1.4, y: wall.y - edge.normal.y * 1.4 };
+    return { stationId, edgeIndex: edge.index, bay, wall, stand };
+  });
+}
