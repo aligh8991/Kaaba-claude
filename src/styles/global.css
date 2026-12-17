@@ -161,6 +161,14 @@ body {
   pointer-events: auto;
 }
 
+.interact-btn {
+  position: absolute;
+  inset-inline: 24px;
+  bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+  z-index: 5;
+  box-shadow: 0 4px 14px rgba(23, 19, 15, 0.25);
+}
+
 .notice p {
   margin: 0;
 }
