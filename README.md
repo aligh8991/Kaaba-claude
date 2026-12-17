@@ -52,8 +52,12 @@ src/
     world/worldData.ts    World data in meters (Kaaba center = origin). Provisional values.
     world/NavGrid.ts      Walkable/blocked grid built from the world data
     world/pathfinding.ts  A* pathfinding with path smoothing
-    world/gallery.ts      Arcade ring geometry: back wall, which sides face the camera, column positions
-tests/                  Collision, pathfinding and gallery tests (vitest)
+    world/gallery.ts      Arcade ring geometry: back wall, which sides face the camera, column positions, station doors
+    stations/stations.ts  Station DATA: names, door placement, interior rooms and furniture
+    interiors/            Station interiors: InteriorScene (room scene) and roomArt (vector room and furniture art)
+    interaction/          InteractionTracker: finds what the player can use; the player taps a button to use it
+    art/vectorShapes.ts   Shared helpers for sharp vector drawing
+tests/                  Collision, pathfinding, gallery and station tests (vitest)
   i18n/                 Localization: language list, provider, locale files (en, ar)
   settings/             Device settings storage (separate from learning progress)
   styles/global.css     Design tokens and styles (logical properties for RTL)
@@ -64,14 +68,17 @@ tests/                  Collision, pathfinding and gallery tests (vitest)
 World data is measured on a north-up satellite view. `WORLD_ROTATION_DEG` in `src/game/world/worldData.ts` rotates the whole
 layout on screen. At `92.5` the Kaaba's door and Black Stone face the player; set it to `0` for true north-up.
 
-## Planned: enterable station buildings
+## Stations and interiors
 
-Stations (library, Quran, prayer and others) are buildings with interiors. Entrances sit in the galleries around the courtyard
-(the courtyard itself gets no invented buildings) and lead to separate interior scenes with their own maps and interactable objects.
+Stations (library, Quran center, prayer education) are entered through gold-marked doors in the gallery's back wall
+(the courtyard itself gets no invented buildings). Walk into the arcade, tap the Enter button, and a separate interior scene opens;
+the courtyard sleeps, so you return exactly where you left. Add a station in `src/game/stations/stations.ts`: it gets a door and a room.
+Shelves, lecterns and boards open a content panel (placeholder text until the educational platform step).
 
 ## Debugging
 
 Open the site with `?debug=nav` at the end of the address to see blocked ground in red.
+Use `?interior=library` (or `quran`, `prayer`) to jump straight into an interior after pressing Start.
 
 ## Rules this project follows
 
