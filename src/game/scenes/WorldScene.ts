@@ -1,13 +1,14 @@
 import Phaser from 'phaser';
 import { CameraController } from '../camera/CameraController';
 import { FloorView } from '../entities/FloorView';
+import { GalleryView } from '../entities/GalleryView';
 import { KaabaView } from '../entities/KaabaView';
 import { PIXEL_RATIO } from '../render/pixelRatio';
 import { Player } from '../entities/Player';
 import { NavGrid } from '../world/NavGrid';
+import { GALLERY } from '../world/gallery';
 import { findPath } from '../world/pathfinding';
 import {
-  COURTYARD_OUTLINE,
   NAV_CELL_M,
   OBSTACLES,
   PLAYER_RADIUS_M,
@@ -37,6 +38,7 @@ export class WorldScene extends Phaser.Scene {
   private marker!: Phaser.GameObjects.Arc;
   private floorView!: FloorView;
   private kaabaView!: KaabaView;
+  private galleryView!: GalleryView;
   private pinchStartDistance: number | null = null;
   private gestureHadPinch = false;
 
@@ -48,13 +50,14 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(COLORS.background);
     this.grid = new NavGrid({
       cellSize: NAV_CELL_M,
-      polygon: COURTYARD_OUTLINE,
-      obstacles: OBSTACLES,
+      polygon: GALLERY.outer,
+      obstacles: [...OBSTACLES, ...GALLERY.columns],
       clearance: PLAYER_RADIUS_M,
     });
 
     this.floorView = new FloorView(this);
     this.kaabaView = new KaabaView(this);
+    this.galleryView = new GalleryView(this);
     if (new URLSearchParams(window.location.search).get('debug') === 'nav') this.drawNavDebug();
 
     this.marker = this.add.circle(0, 0, MARKER_RADIUS_M).setStrokeStyle(MARKER_RADIUS_M * 0.35, COLORS.marker).setVisible(false);
@@ -85,6 +88,7 @@ export class WorldScene extends Phaser.Scene {
     this.player.update(delta, zoom);
     this.floorView.update(zoom);
     this.kaabaView.update(zoom);
+    this.galleryView.update(delta, this.player.position);
     this.marker.setScale(Math.max(1, MARKER_MIN_SCREEN_RADIUS_PX / (zoom * MARKER_RADIUS_M)));
   }
 
@@ -131,8 +135,8 @@ export class WorldScene extends Phaser.Scene {
 
   /** Zoom (pixels per meter) that shows the whole courtyard on screen. */
   private fitZoom(): number {
-    const xs = COURTYARD_OUTLINE.map((p) => p.x);
-    const ys = COURTYARD_OUTLINE.map((p) => p.y);
+    const xs = GALLERY.outer.map((p) => p.x);
+    const ys = GALLERY.outer.map((p) => p.y);
     const widthM = Math.max(...xs) - Math.min(...xs);
     const heightM = Math.max(...ys) - Math.min(...ys);
     const margin = 1.15;
