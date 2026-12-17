@@ -1,9 +1,12 @@
 import Phaser from 'phaser';
 import { CameraController } from '../camera/CameraController';
 import { FloorView } from '../entities/FloorView';
+import { eventBus } from '../../core/eventBus';
 import { GalleryView } from '../entities/GalleryView';
 import { KaabaView } from '../entities/KaabaView';
+import { InteractionTracker } from '../interaction/InteractionTracker';
 import { PIXEL_RATIO } from '../render/pixelRatio';
+import { STATIONS, STATION_DOORS, stationById } from '../stations/stations';
 import { Player } from '../entities/Player';
 import { NavGrid } from '../world/NavGrid';
 import { GALLERY } from '../world/gallery';
@@ -39,6 +42,8 @@ export class WorldScene extends Phaser.Scene {
   private floorView!: FloorView;
   private kaabaView!: KaabaView;
   private galleryView!: GalleryView;
+  private tracker!: InteractionTracker;
+  private entering = false;
   private pinchStartDistance: number | null = null;
   private gestureHadPinch = false;
 
@@ -57,8 +62,10 @@ export class WorldScene extends Phaser.Scene {
 
     this.floorView = new FloorView(this);
     this.kaabaView = new KaabaView(this);
-    this.galleryView = new GalleryView(this);
-    if (new URLSearchParams(window.location.search).get('debug') === 'nav') this.drawNavDebug();
+    this.galleryView = new GalleryView(this, STATION_DOORS);
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('debug') === 'nav') this.drawNavDebug();
+    const jump = params.get('interior');
 
     this.marker = this.add.circle(0, 0, MARKER_RADIUS_M).setStrokeStyle(MARKER_RADIUS_M * 0.35, COLORS.marker).setVisible(false);
     this.marker.setFillStyle(COLORS.marker, 0.18);
@@ -66,15 +73,35 @@ export class WorldScene extends Phaser.Scene {
     this.player = new Player(this, SPAWN);
     this.player.onArrive = () => this.marker.setVisible(false);
 
+    this.tracker = new InteractionTracker(
+      STATION_DOORS.map((door) => ({
+        id: `door:${door.stationId}`,
+        labelKey: 'interaction.enter',
+        nameKey: stationById(door.stationId)?.nameKey ?? 'station.library.name',
+        x: door.wall.x,
+        y: door.wall.y,
+        radius: 3.8,
+        onActivate: () => this.enterStation(door.stationId),
+      })),
+    );
+
     this.cameraController = new CameraController(this, this.player.container, () => this.fitZoom());
     this.cameraController.start();
 
     this.input.addPointer(1); // second finger for pinch zoom
+    const offActivate = eventBus.on('interaction:activate', () => {
+      if (this.scene.isActive()) this.tracker.activate();
+    });
+    this.events.on(Phaser.Scenes.Events.WAKE, this.handleWake, this);
     this.input.on(Phaser.Input.Events.POINTER_UP, this.handlePointerUp, this);
     this.input.on(Phaser.Input.Events.POINTER_WHEEL, this.handleWheel, this);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize, this);
 
+    if (jump && STATIONS.some((st) => st.id === jump)) this.time.delayedCall(200, () => this.enterStation(jump));
+
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      offActivate();
+      this.events.off(Phaser.Scenes.Events.WAKE, this.handleWake, this);
       this.input.off(Phaser.Input.Events.POINTER_UP, this.handlePointerUp, this);
       this.input.off(Phaser.Input.Events.POINTER_WHEEL, this.handleWheel, this);
       this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize, this);
@@ -89,7 +116,28 @@ export class WorldScene extends Phaser.Scene {
     this.floorView.update(zoom);
     this.kaabaView.update(zoom);
     this.galleryView.update(delta, this.player.position);
+    if (!this.entering) this.tracker.update(this.player.position);
     this.marker.setScale(Math.max(1, MARKER_MIN_SCREEN_RADIUS_PX / (zoom * MARKER_RADIUS_M)));
+  }
+
+  /** Fades out, then opens the station's interior. This scene sleeps so everything stays exactly as it was. */
+  private enterStation(stationId: string): void {
+    if (this.entering) return;
+    this.entering = true;
+    this.tracker.reset();
+    this.player.stop();
+    this.marker.setVisible(false);
+    this.cameras.main.fadeOut(220, 234, 223, 196);
+    this.cameras.main.once(Phaser.Cameras.Scene2D.Events.FADE_OUT_COMPLETE, () => {
+      this.scene.launch('InteriorScene', { stationId });
+      this.scene.sleep();
+    });
+  }
+
+  private handleWake(): void {
+    this.entering = false;
+    this.tracker.reset();
+    this.cameras.main.fadeIn(220, 234, 223, 196);
   }
 
   /** Two fingers down = pinch zoom. */
