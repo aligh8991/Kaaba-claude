@@ -1,5 +1,7 @@
 import { PhaserGame } from '../game/PhaserGame';
 import { WORLD_IS_PROVISIONAL } from '../game/world/worldData';
+import { ContentPanel } from './ContentPanel';
+import { InteractionButton } from './InteractionButton';
 import { useI18n } from '../i18n/I18nProvider';
 
 interface Props {
@@ -20,6 +22,8 @@ export function WorldScreen({ onBack, onOpenSettings }: Props) {
           {t('world.settings')}
         </button>
       </header>
+      <InteractionButton />
+      <ContentPanel />
       <div className="notice">
         <p>{t('world.hint')}</p>
         {WORLD_IS_PROVISIONAL && <p>{t('world.provisional')}</p>}
