@@ -18,7 +18,7 @@ export class FloorView extends LodImage {
     super(scene, 'floor', LEVELS, renderFloorTexture, -1000);
 
     this.seams = scene.add.graphics().setDepth(-999);
-    this.seams.lineStyle(0.045, 0x6e6250, 0.3);
+    this.seams.lineStyle(0.045, 0x6e6250, 0.2);
     for (const [a, b] of floorSeams()) {
       this.seams.beginPath();
       this.seams.moveTo(a.x, a.y);
