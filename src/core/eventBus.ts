@@ -1,7 +1,29 @@
+import type { MessageKey } from '../i18n/locales/en';
+
+/** What the "interact" button should offer right now. */
+export interface InteractionPrompt {
+  id: string;
+  labelKey: MessageKey;
+  /** Optional name inserted into the label where it says {name}. */
+  nameKey?: MessageKey;
+}
+
+/** A request to show content in a full panel. */
+export interface ContentRequest {
+  titleKey: MessageKey;
+  bodyKey: MessageKey;
+}
+
 /** Tiny typed event bus: the channel between the React UI and the Phaser world. */
 interface EventMap {
-  /** World -> UI: the camera zoom (screen pixels per meter) changed. For upcoming HUD elements. */
+  /** World -> UI: the camera zoom (screen pixels per meter) changed. */
   'camera:zoom': number;
+  /** World -> UI: something can be used right now (or nothing, when null). */
+  'interaction:available': InteractionPrompt | null;
+  /** UI -> World: the player tapped the interact button. */
+  'interaction:activate': null;
+  /** World -> UI: open a content panel. */
+  'content:open': ContentRequest;
 }
 
 type Handler<K extends keyof EventMap> = (payload: EventMap[K]) => void;
