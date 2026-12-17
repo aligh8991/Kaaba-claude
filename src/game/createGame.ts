@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { PIXEL_RATIO } from './render/pixelRatio';
+import { InteriorScene } from './interiors/InteriorScene';
 import { WorldScene } from './scenes/WorldScene';
 
 /**
@@ -18,6 +19,6 @@ export function createGame(parent: HTMLElement): Phaser.Game {
       height: Math.max(1, Math.round((parent.clientHeight || 640) * PIXEL_RATIO)),
     },
     render: { pixelArt: false, antialias: true },
-    scene: [WorldScene],
+    scene: [WorldScene, InteriorScene],
   });
 }
