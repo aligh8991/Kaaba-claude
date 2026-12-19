@@ -115,6 +115,27 @@ export function kaabaGeometry(): KaabaGeometry {
   return cachedGeometry;
 }
 
+/**
+ * Depth for the Kaaba picture at world x: the y of its lowest ground point there. A person whose feet are
+ * below that line (closer to the camera) is drawn in front; otherwise behind.
+ */
+export function kaabaFrontDepth(x: number): number {
+  const base = kaabaGeometry().base;
+  const xs = base.map((p) => p.x);
+  const cx = Math.min(Math.max(x, Math.min(...xs)), Math.max(...xs));
+  let best = -Infinity;
+  for (let i = 0; i < base.length; i++) {
+    const a = base[i];
+    const b = base[(i + 1) % base.length];
+    const lo = Math.min(a.x, b.x);
+    const hi = Math.max(a.x, b.x);
+    if (cx < lo - 1e-9 || cx > hi + 1e-9) continue;
+    const t = hi === lo ? 0 : (cx - a.x) / (b.x - a.x);
+    best = Math.max(best, hi === lo ? Math.max(a.y, b.y) : a.y + (b.y - a.y) * t);
+  }
+  return best;
+}
+
 function mizabPoints(roof: readonly Point[]): { root: Point; tip: Point; normal: Point } {
   // Right face of the footprint = edge between front-right (1) and back-right (2).
   const root = { x: (roof[1].x + roof[2].x) / 2, y: (roof[1].y + roof[2].y) / 2 };
