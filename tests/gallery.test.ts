@@ -1,15 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { GALLERY, GALLERY_DEPTH_M } from '../src/game/world/gallery';
-import { NavGrid } from '../src/game/world/NavGrid';
+import { createCourtyardGrid } from '../src/game/world/obstacles';
 import { findPath } from '../src/game/world/pathfinding';
-import { COURTYARD_OUTLINE, NAV_CELL_M, OBSTACLES, PLAYER_RADIUS_M, SPAWN } from '../src/game/world/worldData';
+import { COURTYARD_OUTLINE, SPAWN } from '../src/game/world/worldData';
 
-const grid = new NavGrid({
-  cellSize: NAV_CELL_M,
-  polygon: GALLERY.outer,
-  obstacles: [...OBSTACLES, ...GALLERY.columns],
-  clearance: PLAYER_RADIUS_M,
-});
+const grid = createCourtyardGrid();
 
 describe('gallery geometry', () => {
   it('surrounds the courtyard with a back wall about one gallery depth away', () => {

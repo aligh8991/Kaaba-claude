@@ -2,15 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { STATIONS, STATION_DOORS } from '../src/game/stations/stations';
 import { GALLERY } from '../src/game/world/gallery';
 import { NavGrid } from '../src/game/world/NavGrid';
+import { createCourtyardGrid } from '../src/game/world/obstacles';
 import { findPath } from '../src/game/world/pathfinding';
-import { NAV_CELL_M, OBSTACLES, PLAYER_RADIUS_M, SPAWN } from '../src/game/world/worldData';
+import { NAV_CELL_M, PLAYER_RADIUS_M, SPAWN } from '../src/game/world/worldData';
 
-const courtyardGrid = new NavGrid({
-  cellSize: NAV_CELL_M,
-  polygon: GALLERY.outer,
-  obstacles: [...OBSTACLES, ...GALLERY.columns],
-  clearance: PLAYER_RADIUS_M,
-});
+const courtyardGrid = createCourtyardGrid();
 
 describe('station doors', () => {
   it('gives every station one door behind a bay of a camera-facing side', () => {
