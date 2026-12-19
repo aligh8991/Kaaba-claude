@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { WALL_VIEW_SCALE } from '../art/kaabaArt';
-import { archPolygon, fill, frame, rect, type Frame, type V } from '../art/vectorShapes';
+import { archPolygon, fill, frame, rect, starPolygon, type Frame, type V } from '../art/vectorShapes';
 import { GALLERY, type GalleryEdge, type StationDoor } from '../world/gallery';
 import type { Point } from '../world/worldData';
 
@@ -42,14 +42,29 @@ const C = {
 const vec = (p: Point): V => new Phaser.Math.Vector2(p.x, p.y);
 const lift = (p: Point, h: number): V => new Phaser.Math.Vector2(p.x, p.y - K * h);
 
-/** A small round plaque that marks a station entrance. */
-function plaque(at: Frame, cu: number, cv: number, r: number): V[] {
-  const pts: V[] = [];
-  for (let i = 0; i < 16; i++) {
-    const a = (Math.PI * 2 * i) / 16;
-    pts.push(at(cu + Math.cos(a) * r, cv + Math.sin(a) * r));
+/**
+ * A very small sign above a station's arch, so people can tell there is a room behind it.
+ * It uses a simple picture (no text, so it reads the same in every language).
+ */
+function stationSign(g: Phaser.GameObjects.Graphics, at: Frame, stationId: string, cu: number, cv: number): void {
+  fill(g, C.door, rect(at, cu - 0.52, cv - 0.4, cu + 0.52, cv + 0.4)); // frame
+  fill(g, C.gold, rect(at, cu - 0.46, cv - 0.34, cu + 0.46, cv + 0.34)); // board
+  const ink = C.dark;
+  const local: Frame = (u, v) => at(cu + u, cv + v);
+  if (stationId === 'library') {
+    fill(g, ink, rect(local, -0.3, -0.26, -0.18, 0.2)); // three upright books
+    fill(g, ink, rect(local, -0.14, -0.26, -0.02, 0.26));
+    fill(g, ink, rect(local, 0.02, -0.26, 0.14, 0.16));
+    fill(g, ink, [local(0.2, -0.26), local(0.3, -0.26), local(0.36, 0.14), local(0.26, 0.17)]); // one leaning
+  } else if (stationId === 'quran') {
+    fill(g, ink, [local(-0.34, -0.06), local(0, -0.14), local(0, 0.2), local(-0.34, 0.26)]); // open book
+    fill(g, ink, [local(0.34, -0.06), local(0, -0.14), local(0, 0.2), local(0.34, 0.26)]);
+    fill(g, ink, [local(-0.1, -0.16), local(0.1, -0.16), local(0.22, -0.28), local(-0.22, -0.28)]); // stand
+  } else if (stationId === 'prayer') {
+    fill(g, ink, archPolygon(local, -0.22, 0.22, 0.12).map((p) => new Phaser.Math.Vector2(p.x, p.y - K * -0.27))); // niche
+  } else {
+    fill(g, ink, starPolygon(local, 0, 0, 0.26));
   }
-  return pts;
 }
 
 function column(g: Phaser.GameObjects.Graphics, at: Frame, u: number): void {
@@ -176,7 +191,8 @@ export class GalleryView {
       fill(g, isDoorBay ? C.gold : C.stoneLight, archPolygon(at, 0.33, step - 0.33, SPRING_V)); // arch frame (gold marks a station entrance)
       fill(g, C.dark, archPolygon(at, 0.55, step - 0.55, SPRING_V)); // opening into the arcade
       fill(g, C.floorGlimpse, rect(at, 0.55, 0, step - 0.55, 0.8));
-      if (isDoorBay) fill(g, C.gold, plaque(at, step / 2, 6.95, 0.38));
+      const door = doorsHere.find((d) => d.bay === j);
+      if (door) stationSign(g, at, door.stationId, step / 2, 6.95);
       column(g, at, 0);
       fill(g, C.stoneDark, rect(at, -0.1, 7.5, step + 0.1, 8.0)); // cornice
       fill(g, C.stoneLight, rect(at, -0.1, 8.0, step + 0.1, 8.12));

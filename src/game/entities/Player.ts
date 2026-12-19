@@ -1,25 +1,20 @@
-import Phaser from 'phaser';
+import type Phaser from 'phaser';
+import type { Appearance } from '../character/appearance';
 import { PIXEL_RATIO } from '../render/pixelRatio';
-import { PLAYER_RADIUS_M, PLAYER_SPEED_MPS, type Point } from '../world/worldData';
+import type { Point } from '../world/worldData';
+import { advance, walkSpeedFor } from './movement';
+import { Person } from './Person';
 
-/** Smallest on-screen radius (in pixels) so the player stays visible when zoomed out. */
-const MIN_SCREEN_RADIUS_PX = 6 * PIXEL_RATIO;
+/** Smallest on-screen height of the player's figure, in device pixels, so they stay easy to find when zoomed out. */
+const MIN_SCREEN_HEIGHT_PX = 26 * PIXEL_RATIO;
 
-/** Placeholder player: a figure in white. Real character art and animation come later. */
-export class Player {
-  readonly container: Phaser.GameObjects.Container;
+/** The player's character: walks along a path chosen by tapping. */
+export class Player extends Person {
   private waypoints: Point[] = [];
   onArrive: (() => void) | null = null;
 
-  constructor(scene: Phaser.Scene, start: Point) {
-    const shadow = scene.add.ellipse(0, PLAYER_RADIUS_M * 0.5, PLAYER_RADIUS_M * 2.4, PLAYER_RADIUS_M * 1.4, 0x000000, 0.22);
-    const body = scene.add.circle(0, 0, PLAYER_RADIUS_M, 0xfdfbf4);
-    body.setStrokeStyle(PLAYER_RADIUS_M * 0.3, 0x17130f);
-    this.container = scene.add.container(start.x, start.y, [shadow, body]);
-  }
-
-  get position(): Point {
-    return { x: this.container.x, y: this.container.y };
+  constructor(scene: Phaser.Scene, start: Point, appearance: Appearance) {
+    super(scene, start, appearance, MIN_SCREEN_HEIGHT_PX);
   }
 
   get isMoving(): boolean {
@@ -34,28 +29,12 @@ export class Player {
     this.waypoints = [];
   }
 
-  /** Advances along the path. `cameraZoom` keeps the figure readable at any zoom level. */
+  /** Advances along the path. The walking speed adapts to the camera zoom. */
   update(deltaMs: number, cameraZoom: number): void {
-    this.container.setScale(Math.max(1, MIN_SCREEN_RADIUS_PX / (cameraZoom * PLAYER_RADIUS_M)));
-    this.container.setDepth(this.container.y); // lower on screen = in front
-    if (!this.isMoving) return;
-
-    let budget = (PLAYER_SPEED_MPS * deltaMs) / 1000;
-    while (budget > 0 && this.waypoints.length > 0) {
-      const next = this.waypoints[0];
-      const dx = next.x - this.container.x;
-      const dy = next.y - this.container.y;
-      const dist = Math.hypot(dx, dy);
-      if (dist <= budget) {
-        this.container.setPosition(next.x, next.y);
-        this.waypoints.shift();
-        budget -= dist;
-      } else {
-        this.container.x += (dx / dist) * budget;
-        this.container.y += (dy / dist) * budget;
-        budget = 0;
-      }
-    }
-    if (this.waypoints.length === 0) this.onArrive?.();
+    const wasMoving = this.isMoving;
+    const before = this.container.x;
+    if (wasMoving) advance(this.container, this.waypoints, (walkSpeedFor(cameraZoom, PIXEL_RATIO) * deltaMs) / 1000);
+    this.animate(deltaMs, wasMoving, this.container.x - before, cameraZoom);
+    if (wasMoving && !this.isMoving) this.onArrive?.();
   }
 }
