@@ -8,25 +8,39 @@ const MAX_ZOOM = 22 * PIXEL_RATIO;
 const FOLLOW_ZOOM = 14 * PIXEL_RATIO;
 /** How quickly the zoom and camera center catch up with their targets (smaller = snappier). */
 const SMOOTH_MS = 90;
+/** Panned further than this (meters) from the character counts as "looking around". */
+const DETACH_DISTANCE_M = 2;
 
 const smoothstep = (t: number): number => t * t * (3 - 2 * t);
 const clamp = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, v));
 
+export interface CameraBounds {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
 /**
- * Continuous pinch zoom. Fully zoomed out shows the whole courtyard (navigation view);
- * zooming in gradually shifts the view toward the player until the camera follows them (exploration view).
+ * Pinch zoom and free panning. Fully zoomed out shows the whole courtyard; zooming in gradually shifts the view
+ * toward the player until the camera follows them. Dragging pans the view away from the character so you can
+ * explore while they walk; `recenter` brings the view back.
  */
 export class CameraController {
   private target = 1;
   private current = 1;
   private center = { x: 0, y: 0 };
+  private offset = { x: 0, y: 0 };
   private lastFit = 1;
   private pinchBase = 1;
+  private recentering = false;
+  private detached = false;
 
   constructor(
     private readonly scene: Phaser.Scene,
     private readonly followTarget: Phaser.GameObjects.Container,
     private readonly getFitZoom: () => number,
+    private readonly bounds: CameraBounds,
   ) {}
 
   /** Applies the starting view instantly: the whole courtyard. */
@@ -51,18 +65,58 @@ export class CameraController {
     this.setTarget(this.pinchBase * ratio);
   }
 
+  /** Drags the view by a finger movement of (dx, dy) device pixels. */
+  panByScreen(dx: number, dy: number): void {
+    this.recentering = false;
+    this.offset.x -= dx / this.current;
+    this.offset.y -= dy / this.current;
+  }
+
+  /** Developer aid: jumps the view to a world point at a zoom given in CSS pixels per meter. */
+  lookAt(x: number, y: number, cssZoom: number, playerX: number, playerY: number): void {
+    this.target = this.current = clamp(cssZoom * PIXEL_RATIO, this.lastFit, MAX_ZOOM);
+    this.offset = { x: x - playerX, y: y - playerY };
+  }
+
+  /** Smoothly returns the view to the character. */
+  recenter(): void {
+    this.recentering = true;
+  }
+
   update(deltaMs: number): void {
     const k = 1 - Math.exp(-deltaMs / SMOOTH_MS);
     this.current += (this.target - this.current) * k;
 
     const fit = this.lastFit;
     const follow = smoothstep(clamp((this.current - fit) / (FOLLOW_ZOOM - fit), 0, 1));
-    const desiredX = this.followTarget.x * follow;
-    const desiredY = this.followTarget.y * follow;
-    // Follow the player closely once zoomed in; glide when switching.
-    const ck = follow > 0.99 ? 1 - Math.exp(-deltaMs / 60) : k;
-    this.center.x += (desiredX - this.center.x) * ck;
-    this.center.y += (desiredY - this.center.y) * ck;
+    const baseX = this.followTarget.x * follow;
+    const baseY = this.followTarget.y * follow;
+
+    if (this.recentering) {
+      const rk = 1 - Math.exp(-deltaMs / 120);
+      this.offset.x -= this.offset.x * rk;
+      this.offset.y -= this.offset.y * rk;
+      if (Math.hypot(this.offset.x, this.offset.y) < 0.05) {
+        this.offset = { x: 0, y: 0 };
+        this.recentering = false;
+      }
+    }
+
+    // Keep the view inside the world, and keep the offset consistent with that limit.
+    const wantX = clamp(baseX + this.offset.x, this.bounds.minX, this.bounds.maxX);
+    const wantY = clamp(baseY + this.offset.y, this.bounds.minY, this.bounds.maxY);
+    this.offset.x = wantX - baseX;
+    this.offset.y = wantY - baseY;
+
+    const ck = follow > 0.99 && !this.detached ? 1 - Math.exp(-deltaMs / 60) : k;
+    this.center.x += (wantX - this.center.x) * ck;
+    this.center.y += (wantY - this.center.y) * ck;
+
+    const detachedNow = Math.hypot(this.offset.x, this.offset.y) > DETACH_DISTANCE_M;
+    if (detachedNow !== this.detached) {
+      this.detached = detachedNow;
+      eventBus.emit('camera:detached', detachedNow);
+    }
     this.apply();
   }
 
