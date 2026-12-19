@@ -8,6 +8,8 @@ const MAX_ZOOM = 22 * PIXEL_RATIO;
 const FOLLOW_ZOOM = 14 * PIXEL_RATIO;
 /** How quickly the zoom and camera center catch up with their targets (smaller = snappier). */
 const SMOOTH_MS = 90;
+/** You can zoom out a little past the fit view, to see the surroundings. */
+const MIN_ZOOM_FACTOR = 0.8;
 /** Panned further than this (meters) from the character counts as "looking around". */
 const DETACH_DISTANCE_M = 2;
 
@@ -125,14 +127,14 @@ export class CameraController {
     const fit = this.getFitZoom();
     const wasZoomedOut = this.target <= this.lastFit * 1.01;
     this.lastFit = fit;
-    this.target = wasZoomedOut ? fit : clamp(this.target, fit, MAX_ZOOM);
-    this.current = clamp(this.current, fit, MAX_ZOOM);
+    this.target = wasZoomedOut ? fit : clamp(this.target, fit * MIN_ZOOM_FACTOR, MAX_ZOOM);
+    this.current = clamp(this.current, fit * MIN_ZOOM_FACTOR, MAX_ZOOM);
     if (wasZoomedOut) this.current = fit;
     this.apply();
   }
 
   private setTarget(zoom: number): void {
-    this.target = clamp(zoom, this.lastFit, MAX_ZOOM);
+    this.target = clamp(zoom, this.lastFit * MIN_ZOOM_FACTOR, MAX_ZOOM);
   }
 
   private apply(): void {
