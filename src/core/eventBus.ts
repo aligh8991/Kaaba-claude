@@ -18,6 +18,10 @@ export interface ContentRequest {
 interface EventMap {
   /** World -> UI: the camera zoom (screen pixels per meter) changed. */
   'camera:zoom': number;
+  /** World -> UI: the view was dragged away from the character (true) or is back on them (false). */
+  'camera:detached': boolean;
+  /** UI -> World: bring the view back to the character. */
+  'camera:recenter': null;
   /** World -> UI: something can be used right now (or nothing, when null). */
   'interaction:available': InteractionPrompt | null;
   /** UI -> World: the player tapped the interact button. */
