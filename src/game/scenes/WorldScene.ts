@@ -1,42 +1,44 @@
 import Phaser from 'phaser';
-import { CameraController } from '../camera/CameraController';
-import { FloorView } from '../entities/FloorView';
 import { eventBus } from '../../core/eventBus';
+import { CameraController } from '../camera/CameraController';
+import { CrowdManager } from '../crowd/CrowdManager';
+import { FeatureView } from '../entities/FeatureView';
+import { FloorView } from '../entities/FloorView';
 import { GalleryView } from '../entities/GalleryView';
 import { KaabaView } from '../entities/KaabaView';
+import { Player } from '../entities/Player';
 import { InteractionTracker } from '../interaction/InteractionTracker';
 import { PIXEL_RATIO } from '../render/pixelRatio';
 import { STATIONS, STATION_DOORS, stationById } from '../stations/stations';
-import { Player } from '../entities/Player';
-import { NavGrid } from '../world/NavGrid';
 import { GALLERY } from '../world/gallery';
+import type { NavGrid } from '../world/NavGrid';
+import { createCourtyardGrid } from '../world/obstacles';
 import { findPath } from '../world/pathfinding';
-import {
-  NAV_CELL_M,
-  OBSTACLES,
-  PLAYER_RADIUS_M,
-  SPAWN,
-  type Point,
-} from '../world/worldData';
+import { SPAWN, type Point } from '../world/worldData';
+import { loadAppearance } from '../../settings/storage';
 
 const COLORS = {
   background: 0xeadfc4,
   marker: 0x1f4b4a,
 } as const;
 
+/** A finger that moves further than this is a drag (it pans the view) and not a tap (it walks). */
 const MAX_TAP_MOVE_PX = 12 * PIXEL_RATIO;
 const MAX_TAP_MS = 600;
 const MARKER_MIN_SCREEN_RADIUS_PX = 8 * PIXEL_RATIO;
 const MARKER_RADIUS_M = 0.8;
+/** How far past the edge of the walkable area the view may be dragged, in meters. */
+const PAN_MARGIN_M = 15;
 
 /**
  * The courtyard world. Draws the (provisional) map from world data in meters, lets the player
- * tap to walk with pathfinding and collisions, and owns the two camera views.
+ * tap to walk with pathfinding and collisions, and owns the camera (pinch zoom and drag to pan).
  * NOTE: no text is drawn in the canvas; all text is HTML so Arabic shapes correctly.
  */
 export class WorldScene extends Phaser.Scene {
   private grid!: NavGrid;
   private player!: Player;
+  private crowd!: CrowdManager;
   private cameraController!: CameraController;
   private marker!: Phaser.GameObjects.Arc;
   private floorView!: FloorView;
@@ -53,25 +55,23 @@ export class WorldScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.setBackgroundColor(COLORS.background);
-    this.grid = new NavGrid({
-      cellSize: NAV_CELL_M,
-      polygon: GALLERY.outer,
-      obstacles: [...OBSTACLES, ...GALLERY.columns],
-      clearance: PLAYER_RADIUS_M,
-    });
+    this.grid = createCourtyardGrid();
 
     this.floorView = new FloorView(this);
     this.kaabaView = new KaabaView(this);
+    new FeatureView(this);
     this.galleryView = new GalleryView(this, STATION_DOORS);
     const params = new URLSearchParams(window.location.search);
     if (params.get('debug') === 'nav') this.drawNavDebug();
     const jump = params.get('interior');
+    const look = params.get('look');
 
     this.marker = this.add.circle(0, 0, MARKER_RADIUS_M).setStrokeStyle(MARKER_RADIUS_M * 0.35, COLORS.marker).setVisible(false);
     this.marker.setFillStyle(COLORS.marker, 0.18);
 
-    this.player = new Player(this, SPAWN);
+    this.player = new Player(this, SPAWN, loadAppearance());
     this.player.onArrive = () => this.marker.setVisible(false);
+    this.crowd = new CrowdManager(this, this.grid);
 
     this.tracker = new InteractionTracker(
       STATION_DOORS.map((door) => ({
@@ -85,15 +85,31 @@ export class WorldScene extends Phaser.Scene {
       })),
     );
 
-    this.cameraController = new CameraController(this, this.player.container, () => this.fitZoom());
+    const xs = GALLERY.outer.map((p) => p.x);
+    const ys = GALLERY.outer.map((p) => p.y);
+    this.cameraController = new CameraController(
+      this,
+      this.player.container,
+      () => this.fitZoom(),
+      {
+        minX: Math.min(...xs) - PAN_MARGIN_M,
+        maxX: Math.max(...xs) + PAN_MARGIN_M,
+        minY: Math.min(...ys) - PAN_MARGIN_M,
+        maxY: Math.max(...ys) + PAN_MARGIN_M,
+      },
+    );
     this.cameraController.start();
+    const lookDoor = STATION_DOORS.find((d) => d.stationId === look);
+    if (lookDoor) this.cameraController.lookAt(lookDoor.stand.x, lookDoor.stand.y - 3, 22, this.player.position.x, this.player.position.y);
 
     this.input.addPointer(1); // second finger for pinch zoom
     const offActivate = eventBus.on('interaction:activate', () => {
       if (this.scene.isActive()) this.tracker.activate();
     });
+    const offRecenter = eventBus.on('camera:recenter', () => this.cameraController.recenter());
     this.events.on(Phaser.Scenes.Events.WAKE, this.handleWake, this);
     this.input.on(Phaser.Input.Events.POINTER_UP, this.handlePointerUp, this);
+    this.input.on(Phaser.Input.Events.POINTER_MOVE, this.handlePointerMove, this);
     this.input.on(Phaser.Input.Events.POINTER_WHEEL, this.handleWheel, this);
     this.scale.on(Phaser.Scale.Events.RESIZE, this.handleResize, this);
 
@@ -101,8 +117,10 @@ export class WorldScene extends Phaser.Scene {
 
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       offActivate();
+      offRecenter();
       this.events.off(Phaser.Scenes.Events.WAKE, this.handleWake, this);
       this.input.off(Phaser.Input.Events.POINTER_UP, this.handlePointerUp, this);
+      this.input.off(Phaser.Input.Events.POINTER_MOVE, this.handlePointerMove, this);
       this.input.off(Phaser.Input.Events.POINTER_WHEEL, this.handleWheel, this);
       this.scale.off(Phaser.Scale.Events.RESIZE, this.handleResize, this);
     });
@@ -113,6 +131,7 @@ export class WorldScene extends Phaser.Scene {
     this.cameraController.update(delta);
     const zoom = this.cameras.main.zoom;
     this.player.update(delta, zoom);
+    this.crowd.update(delta, zoom);
     this.floorView.update(zoom);
     this.kaabaView.update(zoom);
     this.galleryView.update(delta, this.player.position);
@@ -157,6 +176,13 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
+  /** One finger dragging = pan the view, so you can look around while the character walks. */
+  private handlePointerMove(pointer: Phaser.Input.Pointer): void {
+    if (!pointer.isDown || this.entering || this.gestureHadPinch || this.pinchStartDistance !== null) return;
+    if (pointer.getDistance() <= MAX_TAP_MOVE_PX) return;
+    this.cameraController.panByScreen(pointer.x - pointer.prevPosition.x, pointer.y - pointer.prevPosition.y);
+  }
+
   private handleWheel(_pointer: Phaser.Input.Pointer, _over: unknown, _dx: number, dy: number): void {
     this.cameraController.zoomBy(dy < 0 ? 1.15 : 1 / 1.15);
   }
@@ -168,7 +194,7 @@ export class WorldScene extends Phaser.Scene {
       return;
     }
     // Ignore drags and long presses; only quick taps move the player.
-    if (pointer.getDistance() > MAX_TAP_MOVE_PX || pointer.getDuration() > MAX_TAP_MS) return;
+    if (this.entering || pointer.getDistance() > MAX_TAP_MOVE_PX || pointer.getDuration() > MAX_TAP_MS) return;
     const target: Point = { x: pointer.worldX, y: pointer.worldY };
     const path = findPath(this.grid, this.player.position, target);
     if (!path) return;
@@ -181,7 +207,7 @@ export class WorldScene extends Phaser.Scene {
     this.cameraController.handleResize();
   }
 
-  /** Zoom (pixels per meter) that shows the whole courtyard on screen. */
+  /** Zoom (pixels per meter) that shows the whole walkable area on screen. */
   private fitZoom(): number {
     const xs = GALLERY.outer.map((p) => p.x);
     const ys = GALLERY.outer.map((p) => p.y);
