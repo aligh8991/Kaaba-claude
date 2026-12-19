@@ -43,6 +43,10 @@ src/
     entities/Player.ts    The player's character: walks along a tapped path, speed adapts to the zoom
     entities/movement.ts  Walking speed and path-following helpers
     entities/FeatureView.ts Draws the Hijr Ismail and the Maqam Ibrahim
+    wildlife/             Pigeons (they scatter when you come close), circling birds and butterflies
+    entities/SurroundingsView.ts Scenery beyond the gallery: minarets, clock tower, buildings, hills (unreachable)
+    world/surroundings.ts Scenery data (stylized, not surveyed)
+    interiors/RoomPeople.ts Staff and learners inside the station rooms (scenery only)
     crowd/                Pilgrims: tawaf walkers on rings around the Kaaba and wanderers (scenery only, no interaction)
     character/appearance.ts Gender, skin tone and outfit options; saved in the device settings
     entities/KaabaView.ts Shows the Kaaba art (sorted against the player)
