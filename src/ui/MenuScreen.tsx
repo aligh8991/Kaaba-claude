@@ -3,10 +3,11 @@ import { GeometricStar } from './GeometricStar';
 
 interface Props {
   onStart: () => void;
+  onChangeCharacter: () => void;
   onOpenSettings: () => void;
 }
 
-export function MenuScreen({ onStart, onOpenSettings }: Props) {
+export function MenuScreen({ onStart, onChangeCharacter, onOpenSettings }: Props) {
   const { t } = useI18n();
   return (
     <main className="screen screen--center">
@@ -16,6 +17,9 @@ export function MenuScreen({ onStart, onOpenSettings }: Props) {
       <div className="actions">
         <button type="button" className="btn btn--primary" onClick={onStart}>
           {t('menu.start')}
+        </button>
+        <button type="button" className="btn" onClick={onChangeCharacter}>
+          {t('menu.character')}
         </button>
         <button type="button" className="btn" onClick={onOpenSettings}>
           {t('menu.settings')}
