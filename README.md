@@ -39,7 +39,12 @@ src/
     PhaserGame.tsx        React host for the canvas
     scenes/WorldScene.ts  Courtyard scene: drawing, tap input, player, camera
     camera/               Pinch-to-zoom camera: whole courtyard when zoomed out, follows the player when zoomed in
-    entities/Player.ts    Placeholder player that walks along a path
+    entities/Person.ts    Shared body for the player and crowd (figure, shadow, walking sway)
+    entities/Player.ts    The player's character: walks along a tapped path, speed adapts to the zoom
+    entities/movement.ts  Walking speed and path-following helpers
+    entities/FeatureView.ts Draws the Hijr Ismail and the Maqam Ibrahim
+    crowd/                Pilgrims: tawaf walkers on rings around the Kaaba and wanderers (scenery only, no interaction)
+    character/appearance.ts Gender, skin tone and outfit options; saved in the device settings
     entities/KaabaView.ts Shows the Kaaba art (sorted against the player)
     entities/FloorView.ts Shows the courtyard floor art (plus sharp vector slab seams)
     entities/GalleryView.ts Draws the arcade ring (arches, columns, domes) with vector shapes; near sides fade out
@@ -57,6 +62,9 @@ src/
     interiors/            Station interiors: InteriorScene (room scene) and roomArt (vector room and furniture art)
     interaction/          InteractionTracker: finds what the player can use; the player taps a button to use it
     art/vectorShapes.ts   Shared helpers for sharp vector drawing
+    art/characterArt.ts   Procedural people (Ihram for men, modest clothing for women)
+    world/features.ts     Courtyard landmarks (Hijr Ismail, Maqam Ibrahim): sizes, positions, collisions
+    world/obstacles.ts    All blocking shapes, and the shared walking grid
 tests/                  Collision, pathfinding, gallery and station tests (vitest)
   i18n/                 Localization: language list, provider, locale files (en, ar)
   settings/             Device settings storage (separate from learning progress)
@@ -67,6 +75,11 @@ tests/                  Collision, pathfinding, gallery and station tests (vites
 
 World data is measured on a north-up satellite view. `WORLD_ROTATION_DEG` in `src/game/world/worldData.ts` rotates the whole
 layout on screen. At `92.5` the Kaaba's door and Black Stone face the player; set it to `0` for true north-up.
+
+## Controls
+
+Tap to walk. Drag to look around (a button brings the view back to your character). Pinch (or mouse wheel) to zoom.
+The character's walking speed adapts to the zoom so crossing the courtyard never feels slow.
 
 ## Stations and interiors
 
@@ -79,6 +92,7 @@ Shelves, lecterns and boards open a content panel (placeholder text until the ed
 
 Open the site with `?debug=nav` at the end of the address to see blocked ground in red.
 Use `?interior=library` (or `quran`, `prayer`) to jump straight into an interior after pressing Start.
+Use `?look=library` (or `quran`, `prayer`) to start with the view on that station's door and sign.
 
 ## Rules this project follows
 
