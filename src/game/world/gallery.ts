@@ -128,11 +128,13 @@ export interface StationDoor {
 }
 
 /**
- * Puts one door per station behind the middle bay of the longest camera-facing sides, so players meet them
- * naturally as they walk the courtyard. If there are more stations than sides, doors share sides in other bays.
+ * Puts the doors behind bays of the sides that face the camera most directly, so players meet them naturally as
+ * they walk the courtyard. If there are more stations than sides, doors share a side in different bays.
  */
 export function assignDoors(edges: readonly GalleryEdge[], stationIds: readonly string[]): StationDoor[] {
-  const far = edges.filter((e) => e.kind === 'far' && e.normal.y < -0.3).sort((p, q) => q.length - p.length);
+  // Prefer sides that face the camera head-on, so the arch and its sign are easy to see.
+  const score = (e: GalleryEdge): number => e.length * -e.normal.y;
+  const far = edges.filter((e) => e.kind === 'far' && e.normal.y < -0.6).sort((p, q) => score(q) - score(p));
   const pool = far.length > 0 ? far : [...edges].sort((p, q) => q.length - p.length);
   return stationIds.map((stationId, i) => {
     const edge = pool[i % pool.length];

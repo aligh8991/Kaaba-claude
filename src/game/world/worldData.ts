@@ -86,8 +86,8 @@ export const OBSTACLES: readonly Obstacle[] = [
   { id: 'kaaba', cx: 0, cy: 0, width: KAABA.width, depth: KAABA.depth, rotationDeg: KAABA.rotationDeg },
 ];
 
-/** Where the player starts: 20 m out from the middle of the door face. */
-export const SPAWN: Point = kaabaPoint(0, 20);
+/** Where the player starts: in front of the door, off to one side so the Maqam Ibrahim is not in the way. */
+export const SPAWN: Point = kaabaPoint(7, 24);
 
 /** Gameplay constants. */
 export const PLAYER_RADIUS_M = 0.45;
