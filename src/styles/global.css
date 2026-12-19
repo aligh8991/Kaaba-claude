@@ -169,6 +169,86 @@ body {
   box-shadow: 0 4px 14px rgba(23, 19, 15, 0.25);
 }
 
+.recenter-btn {
+  position: absolute;
+  inset-inline: 0;
+  margin-inline: auto;
+  width: fit-content;
+  top: calc(72px + env(safe-area-inset-top, 0px));
+  z-index: 5;
+}
+
+/* Character screen */
+.char-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  overflow-y: auto;
+}
+
+.char-screen .actions {
+  margin-top: 4px;
+}
+
+.char-preview {
+  height: min(32vh, 260px);
+  width: auto;
+  flex-shrink: 0;
+}
+
+.choice-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  max-width: 320px;
+}
+
+.choice-row .choice {
+  flex: 1;
+  text-align: center;
+}
+
+.choice--outfit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding-inline: 8px;
+}
+
+.outfit-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 1.5px solid var(--gold);
+  flex-shrink: 0;
+}
+
+.swatch-row {
+  display: flex;
+  gap: 10px;
+}
+
+.swatch {
+  width: 48px;
+  height: 48px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--gold-soft);
+  cursor: pointer;
+}
+
+.swatch--on {
+  border-color: var(--cream);
+  box-shadow: 0 0 0 3px var(--teal);
+}
+
+.swatch:focus-visible {
+  outline: 3px solid var(--teal);
+  outline-offset: 3px;
+}
+
 .notice p {
   margin: 0;
 }
