@@ -80,3 +80,15 @@ export class Wanderer extends Person implements Npc {
     this.animate(deltaMs, moving, this.container.x - before, cameraZoom);
   }
 }
+
+/** Stands in one place, breathing and looking calm. Used for staff and learners in the rooms. */
+export class Stander extends Person implements Npc {
+  constructor(scene: Phaser.Scene, start: Point, appearance: Appearance, private readonly faceLeft: boolean) {
+    super(scene, start, appearance, MIN_SCREEN_HEIGHT_PX);
+    this.animate(0, false, faceLeft ? -1 : 1, 1);
+  }
+
+  update(deltaMs: number, cameraZoom: number): void {
+    this.animate(deltaMs, false, this.faceLeft ? -1 : 1, cameraZoom);
+  }
+}
