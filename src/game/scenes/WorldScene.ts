@@ -3,12 +3,14 @@ import { eventBus } from '../../core/eventBus';
 import { CameraController } from '../camera/CameraController';
 import { CrowdManager } from '../crowd/CrowdManager';
 import { FeatureView } from '../entities/FeatureView';
+import { SurroundingsView } from '../entities/SurroundingsView';
 import { FloorView } from '../entities/FloorView';
 import { GalleryView } from '../entities/GalleryView';
 import { KaabaView } from '../entities/KaabaView';
 import { Player } from '../entities/Player';
 import { InteractionTracker } from '../interaction/InteractionTracker';
 import { PIXEL_RATIO } from '../render/pixelRatio';
+import { WildlifeManager } from '../wildlife/WildlifeManager';
 import { STATIONS, STATION_DOORS, stationById } from '../stations/stations';
 import { GALLERY } from '../world/gallery';
 import type { NavGrid } from '../world/NavGrid';
@@ -28,7 +30,7 @@ const MAX_TAP_MS = 600;
 const MARKER_MIN_SCREEN_RADIUS_PX = 8 * PIXEL_RATIO;
 const MARKER_RADIUS_M = 0.8;
 /** How far past the edge of the walkable area the view may be dragged, in meters. */
-const PAN_MARGIN_M = 15;
+const PAN_MARGIN_M = 40;
 
 /**
  * The courtyard world. Draws the (provisional) map from world data in meters, lets the player
@@ -39,6 +41,7 @@ export class WorldScene extends Phaser.Scene {
   private grid!: NavGrid;
   private player!: Player;
   private crowd!: CrowdManager;
+  private wildlife!: WildlifeManager;
   private cameraController!: CameraController;
   private marker!: Phaser.GameObjects.Arc;
   private floorView!: FloorView;
@@ -57,6 +60,7 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(COLORS.background);
     this.grid = createCourtyardGrid();
 
+    new SurroundingsView(this);
     this.floorView = new FloorView(this);
     this.kaabaView = new KaabaView(this);
     new FeatureView(this);
@@ -72,6 +76,7 @@ export class WorldScene extends Phaser.Scene {
     this.player = new Player(this, SPAWN, loadAppearance());
     this.player.onArrive = () => this.marker.setVisible(false);
     this.crowd = new CrowdManager(this, this.grid);
+    this.wildlife = new WildlifeManager(this, this.grid);
 
     this.tracker = new InteractionTracker(
       STATION_DOORS.map((door) => ({
@@ -132,6 +137,7 @@ export class WorldScene extends Phaser.Scene {
     const zoom = this.cameras.main.zoom;
     this.player.update(delta, zoom);
     this.crowd.update(delta, zoom);
+    this.wildlife.update(delta, zoom, this.player.position);
     this.floorView.update(zoom);
     this.kaabaView.update(zoom);
     this.galleryView.update(delta, this.player.position);
@@ -213,7 +219,7 @@ export class WorldScene extends Phaser.Scene {
     const ys = GALLERY.outer.map((p) => p.y);
     const widthM = Math.max(...xs) - Math.min(...xs);
     const heightM = Math.max(...ys) - Math.min(...ys);
-    const margin = 1.15;
+    const margin = 1.3;
     const { width, height } = this.scale;
     return Math.min(width / (widthM * margin), height / (heightM * margin));
   }
