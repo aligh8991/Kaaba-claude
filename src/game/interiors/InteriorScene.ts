@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { eventBus } from '../../core/eventBus';
 import { Player } from '../entities/Player';
 import { InteractionTracker, type Interactable } from '../interaction/InteractionTracker';
+import { loadAppearance } from '../../settings/storage';
 import { PIXEL_RATIO } from '../render/pixelRatio';
 import { stationById, type Station } from '../stations/stations';
 import { NavGrid } from '../world/NavGrid';
@@ -61,7 +62,7 @@ export class InteriorScene extends Phaser.Scene {
     drawRoomShell(this, room);
     drawFurniture(this, room.furniture);
 
-    this.player = new Player(this, { x: 0, y: d - 3.6 });
+    this.player = new Player(this, { x: 0, y: d - 3.6 }, loadAppearance());
     this.tracker = new InteractionTracker(this.buildInteractables());
 
     this.fitCamera();
