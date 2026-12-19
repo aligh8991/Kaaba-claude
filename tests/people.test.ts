@@ -75,3 +75,71 @@ describe('crowd', () => {
     }
   });
 });
+
+import { BLOCKS, CLOCK_TOWER, MINARETS } from '../src/game/world/surroundings';
+import { GALLERY } from '../src/game/world/gallery';
+import { kaabaFrontDepth, kaabaGeometry } from '../src/game/art/kaabaArt';
+import { STATIONS } from '../src/game/stations/stations';
+import { NavGrid } from '../src/game/world/NavGrid';
+import { NAV_CELL_M, PLAYER_RADIUS_M } from '../src/game/world/worldData';
+
+function insidePolygon(p: { x: number; y: number }, poly: readonly { x: number; y: number }[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i];
+    const b = poly[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+describe('depth sorting around the Kaaba', () => {
+  it('uses the lowest ground line at each x, so people in front of a slanted wall are drawn in front', () => {
+    const base = kaabaGeometry().base;
+    const lowest = Math.max(...base.map((p) => p.y));
+    for (let x = -12; x <= 12; x += 0.5) {
+      const depth = kaabaFrontDepth(x);
+      expect(depth).toBeLessThanOrEqual(lowest + 1e-6);
+      expect(Number.isFinite(depth)).toBe(true);
+    }
+    expect(kaabaFrontDepth(base[0].x)).toBeCloseTo(base[0].y, 3);
+  });
+});
+
+describe('scenery', () => {
+  it('stays outside the walkable area', () => {
+    for (const b of BLOCKS) expect(insidePolygon({ x: b.x, y: b.y - b.d / 2 }, GALLERY.outer)).toBe(false);
+    for (const m of MINARETS) expect(insidePolygon(m, GALLERY.outer)).toBe(false);
+    expect(insidePolygon(CLOCK_TOWER, GALLERY.outer)).toBe(false);
+    expect(MINARETS.length).toBeGreaterThan(0);
+  });
+});
+
+describe('people inside the rooms', () => {
+  for (const station of STATIONS) {
+    const { room } = station;
+    const w = room.width / 2;
+    const d = room.depth / 2;
+    const grid = new NavGrid({
+      cellSize: NAV_CELL_M,
+      polygon: [
+        { x: -w, y: -d },
+        { x: w, y: -d },
+        { x: w, y: d + 0.8 },
+        { x: -w, y: d + 0.8 },
+      ],
+      obstacles: room.furniture
+        .filter((f) => f.kind !== 'rug')
+        .map((f, i) => ({ id: `f${i}`, cx: f.x, cy: f.y, width: f.w, depth: f.d, rotationDeg: 0 })),
+      clearance: PLAYER_RADIUS_M,
+    });
+
+    it(`${station.id}: everyone starts on free floor and patrol routes are walkable`, () => {
+      expect(room.people.length).toBeGreaterThan(0);
+      for (const person of room.people) {
+        expect(grid.isWalkablePoint({ x: person.x, y: person.y })).toBe(true);
+        for (const stop of person.route ?? []) expect(grid.isWalkablePoint(stop)).toBe(true);
+      }
+    });
+  }
+});
