@@ -8,6 +8,8 @@ import { stationById, type Station } from '../stations/stations';
 import { NavGrid } from '../world/NavGrid';
 import { findPath } from '../world/pathfinding';
 import { NAV_CELL_M, PLAYER_RADIUS_M, type Obstacle, type Point } from '../world/worldData';
+import type { Npc } from '../crowd/Npc';
+import { createRoomPeople } from './RoomPeople';
 import { DOORWAY_M, drawFurniture, drawRoomShell } from './roomArt';
 
 const FADE_MS = 220;
@@ -25,6 +27,7 @@ export class InteriorScene extends Phaser.Scene {
   private grid!: NavGrid;
   private player!: Player;
   private tracker!: InteractionTracker;
+  private people: Npc[] = [];
   private leaving = false;
 
   constructor() {
@@ -62,6 +65,7 @@ export class InteriorScene extends Phaser.Scene {
     drawRoomShell(this, room);
     drawFurniture(this, room.furniture);
 
+    this.people = createRoomPeople(this, room, this.grid);
     this.player = new Player(this, { x: 0, y: d - 3.6 }, loadAppearance());
     this.tracker = new InteractionTracker(this.buildInteractables());
 
@@ -82,7 +86,9 @@ export class InteriorScene extends Phaser.Scene {
   }
 
   update(_time: number, delta: number): void {
-    this.player.update(delta, this.cameras.main.zoom);
+    const zoom = this.cameras.main.zoom;
+    for (const person of this.people) person.update(delta, zoom);
+    this.player.update(delta, zoom);
     this.tracker.update(this.player.position);
   }
 
