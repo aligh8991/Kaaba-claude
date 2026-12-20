@@ -43,13 +43,15 @@ export class CameraController {
     private readonly followTarget: Phaser.GameObjects.Container,
     private readonly getFitZoom: () => number,
     private readonly bounds: CameraBounds,
+    /** Where the view rests when fully zoomed out. */
+    private readonly home: { x: number; y: number } = { x: 0, y: 0 },
   ) {}
 
   /** Applies the starting view instantly: the whole courtyard. */
   start(): void {
     this.lastFit = this.getFitZoom();
     this.target = this.current = this.lastFit;
-    this.center = { x: 0, y: 0 };
+    this.center = { ...this.home };
     this.apply();
   }
 
@@ -91,8 +93,8 @@ export class CameraController {
 
     const fit = this.lastFit;
     const follow = smoothstep(clamp((this.current - fit) / (FOLLOW_ZOOM - fit), 0, 1));
-    const baseX = this.followTarget.x * follow;
-    const baseY = this.followTarget.y * follow;
+    const baseX = this.home.x * (1 - follow) + this.followTarget.x * follow;
+    const baseY = this.home.y * (1 - follow) + this.followTarget.y * follow;
 
     if (this.recentering) {
       const rk = 1 - Math.exp(-deltaMs / 120);
