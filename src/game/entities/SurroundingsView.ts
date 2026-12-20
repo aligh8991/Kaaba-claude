@@ -1,154 +1,153 @@
 import Phaser from 'phaser';
-import { fill, up, vec, type V } from '../art/vectorShapes';
-import { BLOCKS, CLOCK_TOWER, MINARETS, hillRidge, type Block, type ClockTower, type Minaret } from '../world/surroundings';
+import {
+  paintBlock,
+  paintClockTower,
+  paintCloud,
+  paintHills,
+  paintMinaret,
+  paintSkyGradient,
+  type Painted,
+} from '../art/skylineArt';
+import { mulberry32 } from '../art/pixelUtils';
+import { GALLERY, offsetOutline } from '../world/gallery';
+import { BLOCKS, CLOCK_TOWER, HAZE_COLOR, MINARETS, hillRidge, type Block } from '../world/surroundings';
 
 /**
- * Draws the scenery beyond the gallery with sharp vector shapes. It is always behind the play area
- * and cannot be reached.
+ * The scenery beyond the gallery: sky with drifting clouds, hills, a paved plaza around the mosque, a skyline,
+ * minarets and the clock tower. Everything is behind the play area and cannot be reached.
+ * Pieces are painted a few at a time so the first frame appears quickly.
  */
 
 const BACKGROUND_DEPTH = -600;
-
-const C = {
-  hillFar: 0xdacdae,
-  hillNear: 0xcdbe9a,
-  stone: 0xece4cf,
-  stoneShade: 0xcfc5ab,
-  gold: 0xc79a3b,
-  goldLight: 0xe8c56e,
-  cap: 0xb9a37a,
-  clockStone: 0xd9c9a3,
-  clockShade: 0xbfae86,
-  clockFace: 0xf6f3ea,
-  clockRing: 0x2f5a52,
-  ink: 0x2a2016,
-} as const;
-
-function darken(color: number, amount: number): number {
-  const r = Math.round(((color >> 16) & 255) * (1 - amount));
-  const g = Math.round(((color >> 8) & 255) * (1 - amount));
-  const b = Math.round((color & 255) * (1 - amount));
-  return (r << 16) | (g << 8) | b;
-}
+const PLAZA_WIDTH_M = 30;
+const FRAME_BUDGET_MS = 7;
 
 const depthFor = (y: number): number => BACKGROUND_DEPTH + y * 0.001;
 
+interface Cloud {
+  image: Phaser.GameObjects.Image;
+  speed: number;
+}
+
 export class SurroundingsView {
+  private readonly queue: Array<() => void> = [];
+  private readonly clouds: Cloud[] = [];
+  private textureCount = 0;
+
   constructor(private readonly scene: Phaser.Scene) {
+    this.drawGround();
+    this.drawSky();
     this.drawHills();
-    for (const block of BLOCKS) this.drawBlock(block);
-    this.drawClockTower(CLOCK_TOWER);
-    for (const minaret of MINARETS) this.drawMinaret(minaret);
+
+    for (const block of BLOCKS) this.queue.push(() => this.addBlock(block));
+    this.queue.push(() => this.addClockTower());
+    for (const minaret of MINARETS) {
+      this.queue.push(() => {
+        const painted = paintMinaret(minaret, 14);
+        this.place(painted, minaret.x, minaret.y, 14, depthFor(minaret.y));
+      });
+    }
+  }
+
+  /** Paints queued pieces within a small time budget per frame, and drifts the clouds. */
+  update(deltaMs: number): void {
+    const start = performance.now();
+    while (this.queue.length > 0 && performance.now() - start < FRAME_BUDGET_MS) this.queue.shift()?.();
+    const dt = deltaMs / 1000;
+    for (const cloud of this.clouds) {
+      cloud.image.x += cloud.speed * dt;
+      if (cloud.image.x > 900) cloud.image.x = -900;
+    }
+  }
+
+  private place(painted: Painted, x: number, y: number, ppm: number, depth: number): Phaser.GameObjects.Image {
+    const key = `scenery-${this.textureCount++}`;
+    this.scene.textures.addCanvas(key, painted.canvas);
+    return this.scene.add
+      .image(x, y, key)
+      .setOrigin(painted.originX / painted.canvas.width, painted.originY / painted.canvas.height)
+      .setScale(1 / ppm)
+      .setDepth(depth);
+  }
+
+  private addBlock(block: Block): void {
+    const ppm = Math.abs(block.y) < 170 ? 6 : 4;
+    this.place(paintBlock(block, ppm, block.haze, HAZE_COLOR), block.x, block.y, ppm, depthFor(block.y));
+  }
+
+  private addClockTower(): void {
+    const t = CLOCK_TOWER;
+    const flanks: Block[] = [
+      { x: t.x - 50, y: t.y - 6, w: 28, d: 20, h: 66, tone: 0xd2c6a6, glass: false, haze: 0.05 },
+      { x: t.x + 52, y: t.y - 6, w: 28, d: 20, h: 54, tone: 0xcbbf9f, glass: false, haze: 0.05 },
+    ];
+    for (const f of flanks) this.addBlock(f);
+    this.place(paintClockTower(t, 9), t.x, t.y, 9, depthFor(t.y) + 0.05);
+  }
+
+  /** Ground patches and the paved plaza around the mosque. */
+  private drawGround(): void {
+    const rng = mulberry32(5);
+    const patches = this.scene.add.graphics().setDepth(-1095);
+    for (let i = 0; i < 46; i++) {
+      patches.fillStyle(rng() < 0.5 ? 0xe2d5b4 : 0xf0e6cc, 0.45);
+      patches.fillEllipse(-480 + rng() * 960, -250 + rng() * 620, 60 + rng() * 120, 22 + rng() * 40);
+    }
+    const plaza = offsetOutline(GALLERY.outer, PLAZA_WIDTH_M).map((p) => new Phaser.Math.Vector2(p.x, p.y));
+    const g = this.scene.add.graphics().setDepth(-1050);
+    g.fillStyle(0xf3ecd8, 1);
+    g.fillPoints(plaza, true);
+    g.lineStyle(0.8, 0xd5c7a2, 1);
+    g.strokePoints(plaza, true);
+  }
+
+  private drawSky(): void {
+    this.scene.textures.addCanvas('sky-gradient', paintSkyGradient(HAZE_COLOR));
+    this.scene.add
+      .image(0, -240, 'sky-gradient')
+      .setOrigin(0.5, 1)
+      .setDisplaySize(2400, 330)
+      .setDepth(-1100);
+
+    // A soft sun glow and drifting clouds.
+    const glow = document.createElement('canvas');
+    glow.width = glow.height = 256;
+    const gctx = glow.getContext('2d');
+    if (gctx) {
+      const g = gctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+      g.addColorStop(0, 'rgba(255,248,214,0.95)');
+      g.addColorStop(0.25, 'rgba(255,238,180,0.45)');
+      g.addColorStop(1, 'rgba(255,238,180,0)');
+      gctx.fillStyle = g;
+      gctx.fillRect(0, 0, 256, 256);
+      this.scene.textures.addCanvas('sun-glow', glow);
+      this.scene.add.image(150, -395, 'sun-glow').setDisplaySize(200, 200).setDepth(-1090).setBlendMode(Phaser.BlendModes.ADD);
+    }
+
+    const rng = mulberry32(99);
+    for (let i = 0; i < 8; i++) {
+      const key = `cloud-${i}`;
+      this.scene.textures.addCanvas(key, paintCloud(1000 + i));
+      const width = 80 + rng() * 120;
+      const image = this.scene.add
+        .image(-800 + rng() * 1600, -285 - rng() * 120, key)
+        .setDisplaySize(width, width * 0.375)
+        .setAlpha(0.55 + rng() * 0.35)
+        .setDepth(-1085);
+      this.clouds.push({ image, speed: 1 + rng() * 2.2 });
+    }
   }
 
   private drawHills(): void {
     const layers = [
-      { baseY: -330, color: C.hillFar, seed: 11, lift: 1.0 },
-      { baseY: -300, color: C.hillNear, seed: 23, lift: 0.75 },
-      { baseY: 330, color: C.hillFar, seed: 31, lift: 0.9 },
+      { baseline: -262, color: 0xcdc1a4, seed: 11, scale: 1.9, depth: -950 },
+      { baseline: -248, color: 0xd9ccae, seed: 23, scale: 1.0, depth: -940 },
+      { baseline: 350, color: 0xdacdae, seed: 31, scale: 0.7, depth: -950 },
     ];
-    layers.forEach((layer, i) => {
-      const g = this.scene.add.graphics().setDepth(-900 + i);
-      const ridge = hillRidge(layer.seed, -480, 480);
-      const top: V[] = ridge.map(([x, h]) => vec(x, layer.baseY - h * layer.lift * (layer.baseY < 0 ? 1 : -1)));
-      const baseline = layer.baseY < 0 ? layer.baseY + 120 : layer.baseY - 120;
-      fill(g, layer.color, [...top, vec(480, baseline), vec(-480, baseline)]);
-    });
-  }
-
-  private drawBlock(b: Block): void {
-    const g = this.scene.add.graphics().setDepth(depthFor(b.y));
-    const x0 = b.x - b.w / 2;
-    const x1 = b.x + b.w / 2;
-    const yF = b.y;
-    const yB = b.y - b.d;
-    fill(g, b.tone, [vec(x0, yF), vec(x1, yF), up(x1, yF, b.h), up(x0, yF, b.h)]);
-    fill(g, darken(b.tone, 0.1), [vec(x0 + b.w * 0.78, yF), vec(x1, yF), up(x1, yF, b.h), up(x0 + b.w * 0.78, yF, b.h)]);
-    fill(g, darken(b.tone, -0.0), [up(x0, yB, b.h), up(x1, yB, b.h), up(x1, yF, b.h), up(x0, yF, b.h)]);
-    const band = b.glass ? 0xffffff : darken(b.tone, 0.3);
-    for (let h = 4; h < b.h - 2; h += 4) {
-      fill(g, band, [up(x0 + 1, yF, h), up(x1 - 1, yF, h), up(x1 - 1, yF, h + 1.3), up(x0 + 1, yF, h + 1.3)], b.glass ? 0.35 : 0.3);
+    for (const layer of layers) {
+      const ridge = hillRidge(layer.seed, -520, 520).map(([x, h]) => [x, h * layer.scale] as [number, number]);
+      const painted = paintHills(ridge, layer.color, 2, 140);
+      this.place(painted, 0, layer.baseline, 2, layer.depth);
     }
-  }
-
-  private drawMinaret(m: Minaret): void {
-    const g = this.scene.add.graphics().setDepth(depthFor(m.y));
-    const h = m.height;
-    const baseW = 5.2;
-    const topW = 3.6;
-    const x = m.x;
-    const y = m.y;
-    // Shaft: slightly tapered, lit on the left and shaded on the right.
-    fill(g, C.stone, [vec(x - baseW / 2, y), vec(x + baseW / 2, y), up(x + topW / 2, y, h * 0.8), up(x - topW / 2, y, h * 0.8)]);
-    fill(g, C.stoneShade, [vec(x + baseW * 0.1, y), vec(x + baseW / 2, y), up(x + topW / 2, y, h * 0.8), up(x + topW * 0.1, y, h * 0.8)]);
-    // Gold bands and two balconies.
-    for (const t of [0.12, 0.35]) {
-      fill(g, C.gold, [up(x - baseW / 2, y, h * t), up(x + baseW / 2, y, h * t), up(x + baseW / 2, y, h * t + 1.2), up(x - baseW / 2, y, h * t + 1.2)]);
-    }
-    for (const t of [0.6, 0.8]) {
-      const w = 7;
-      fill(g, C.cap, [up(x - w / 2, y, h * t - 1.4), up(x + w / 2, y, h * t - 1.4), up(x + w / 2, y, h * t), up(x - w / 2, y, h * t)]);
-      fill(g, C.gold, [up(x - w / 2, y, h * t), up(x + w / 2, y, h * t), up(x + w / 2, y, h * t + 0.5), up(x - w / 2, y, h * t + 0.5)]);
-    }
-    // Lantern and pointed cap with a finial.
-    fill(g, C.stone, [up(x - 1.9, y, h * 0.8), up(x + 1.9, y, h * 0.8), up(x + 1.9, y, h * 0.94), up(x - 1.9, y, h * 0.94)]);
-    fill(g, C.cap, [up(x - 2.4, y, h * 0.94), up(x + 2.4, y, h * 0.94), up(x, y, h * 1.12)]);
-    fill(g, C.gold, [up(x - 0.1, y, h * 1.12), up(x + 0.1, y, h * 1.12), up(x + 0.08, y, h * 1.12 + 3.2), up(x - 0.08, y, h * 1.12 + 3.2)]);
-    // Shadow on the ground.
-    this.scene.add.ellipse(x + 3, y + 1, 9, 3, 0x000000, 0.12).setDepth(depthFor(y) - 0.0005);
-  }
-
-  /** A compressed version of the Makkah Royal Clock Tower with two lower neighbors. */
-  private drawClockTower(t: ClockTower): void {
-    const flanks: Block[] = [
-      { x: t.x - 48, y: t.y - 8, w: 28, d: 20, h: 70, tone: 0xd2c6a6, glass: false },
-      { x: t.x + 50, y: t.y - 8, w: 28, d: 20, h: 58, tone: 0xcbbf9f, glass: false },
-    ];
-    for (const f of flanks) this.drawBlock(f);
-
-    const g = this.scene.add.graphics().setDepth(depthFor(t.y) + 0.05);
-    const x = t.x;
-    const y = t.y;
-    const podiumW = 64;
-    const shaftBase = 34;
-    const shaftTop = 30;
-    const shaftTopH = t.podiumHeight + t.shaftHeight;
-    fill(g, C.clockStone, [vec(x - podiumW / 2, y), vec(x + podiumW / 2, y), up(x + podiumW / 2, y, t.podiumHeight), up(x - podiumW / 2, y, t.podiumHeight)]);
-    fill(g, C.clockShade, [vec(x + podiumW * 0.2, y), vec(x + podiumW / 2, y), up(x + podiumW / 2, y, t.podiumHeight), up(x + podiumW * 0.2, y, t.podiumHeight)]);
-    fill(g, C.clockStone, [up(x - shaftBase / 2, y, t.podiumHeight), up(x + shaftBase / 2, y, t.podiumHeight), up(x + shaftTop / 2, y, shaftTopH), up(x - shaftTop / 2, y, shaftTopH)]);
-    fill(g, C.clockShade, [up(x + shaftBase * 0.18, y, t.podiumHeight), up(x + shaftBase / 2, y, t.podiumHeight), up(x + shaftTop / 2, y, shaftTopH), up(x + shaftTop * 0.18, y, shaftTopH)]);
-    for (let h = t.podiumHeight + 8; h < shaftTopH - 4; h += 9) {
-      fill(g, C.clockShade, [up(x - shaftBase / 2 + 3, y, h), up(x + shaftBase / 2 - 3, y, h), up(x + shaftBase / 2 - 3, y, h + 2.2), up(x - shaftBase / 2 + 3, y, h + 2.2)], 0.55);
-    }
-
-    // Clock band with a round clock face.
-    const bandBottom = shaftTopH;
-    const bandTop = bandBottom + 28;
-    fill(g, C.gold, [up(x - 25, y, bandBottom), up(x + 25, y, bandBottom), up(x + 25, y, bandBottom + 2), up(x - 25, y, bandBottom + 2)]);
-    fill(g, C.clockStone, [up(x - 24, y, bandBottom + 2), up(x + 24, y, bandBottom + 2), up(x + 24, y, bandTop), up(x - 24, y, bandTop)]);
-    const centre = up(x, y, (bandBottom + bandTop) / 2);
-    this.scene.add.circle(centre.x, centre.y, 10.5, C.clockRing).setDepth(depthFor(y) + 0.0502);
-    this.scene.add.circle(centre.x, centre.y, 9, C.clockFace).setDepth(depthFor(y) + 0.0503);
-    for (let i = 0; i < 12; i++) {
-      const a = (Math.PI * 2 * i) / 12;
-      this.scene.add.circle(centre.x + Math.cos(a) * 7.4, centre.y + Math.sin(a) * 7.4, 0.55, C.gold).setDepth(depthFor(y) + 0.0504);
-    }
-    const hands = this.scene.add.graphics().setDepth(depthFor(y) + 0.0505);
-    hands.lineStyle(0.9, C.ink, 1);
-    hands.lineBetween(centre.x, centre.y, centre.x, centre.y - 6.2);
-    hands.lineBetween(centre.x, centre.y, centre.x + 4.2, centre.y + 1.4);
-
-    // Gold crown, spire and crescent.
-    const crownTop = bandTop + t.crownHeight;
-    fill(g, C.gold, [up(x - 17, y, bandTop), up(x + 17, y, bandTop), up(x + 12, y, crownTop), up(x - 12, y, crownTop)]);
-    fill(g, C.goldLight, [up(x - 17, y, bandTop), up(x - 6, y, bandTop), up(x - 4, y, crownTop), up(x - 12, y, crownTop)], 0.8);
-    const spireTop = crownTop + t.spireHeight;
-    fill(g, C.gold, [up(x - 8, y, crownTop), up(x + 8, y, crownTop), up(x, y, spireTop)]);
-    const moon = up(x, y, spireTop + 4);
-    const crescent = this.scene.add.graphics().setDepth(depthFor(y) + 0.0506);
-    crescent.lineStyle(1.2, C.gold, 1);
-    crescent.beginPath();
-    crescent.arc(moon.x, moon.y, 3.4, Math.PI * 0.2, Math.PI * 1.8, false);
-    crescent.strokePath();
   }
 }
