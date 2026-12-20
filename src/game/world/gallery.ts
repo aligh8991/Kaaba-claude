@@ -146,3 +146,8 @@ export function assignDoors(edges: readonly GalleryEdge[], stationIds: readonly 
     return { stationId, edgeIndex: edge.index, bay, wall, stand };
   });
 }
+
+/** Pushes a clockwise outline outward by `distance` meters (mitered corners). Used for the plaza around the mosque. */
+export function offsetOutline(outline: readonly Point[], distance: number): Point[] {
+  return buildGallery(outline, distance).outer;
+}

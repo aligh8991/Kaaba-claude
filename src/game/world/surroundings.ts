@@ -21,6 +21,8 @@ export interface Block {
   h: number;
   tone: number;
   glass: boolean;
+  /** 0 = crisp, 1 = fully faded into the sky color (distant buildings are hazier). */
+  haze: number;
 }
 
 export interface ClockTower extends Point {
@@ -60,8 +62,8 @@ export const MINARETS: readonly Minaret[] = [...outer]
 
 /** The clock tower stands beyond the far side, with taller neighbors beside it. */
 export const CLOCK_TOWER: ClockTower = {
-  x: -85,
-  y: -150,
+  x: -90,
+  y: -122,
   podiumHeight: 30,
   shaftHeight: 100,
   crownHeight: 18,
@@ -69,7 +71,7 @@ export const CLOCK_TOWER: ClockTower = {
 };
 
 /** Distant buildings fade toward this color (the scene background). */
-const HAZE_COLOR = 0xeadfc4;
+export const HAZE_COLOR = 0xeadfc4;
 
 function mix(a: number, b: number, t: number): number {
   const ch = (shift: number): number => Math.round(((a >> shift) & 255) * (1 - t) + ((b >> shift) & 255) * t);
@@ -83,9 +85,9 @@ function buildBlocks(): Block[] {
   const rng = mulberry32(777);
   const blocks: Block[] = [];
   const rows: Array<{ y: number; hMin: number; hMax: number; step: [number, number]; haze: number }> = [
-    { y: -150, hMin: 25, hMax: 50, step: [38, 58], haze: 0.1 },
-    { y: -205, hMin: 35, hMax: 65, step: [42, 64], haze: 0.28 },
-    { y: -265, hMin: 45, hMax: 80, step: [46, 70], haze: 0.45 },
+    { y: -135, hMin: 25, hMax: 50, step: [38, 58], haze: 0.08 },
+    { y: -178, hMin: 35, hMax: 65, step: [42, 64], haze: 0.25 },
+    { y: -222, hMin: 45, hMax: 80, step: [46, 70], haze: 0.42 },
     // Low buildings on the near side so they never rise over the play area.
     { y: 105, hMin: 10, hMax: 22, step: [34, 50], haze: 0.1 },
     { y: 150, hMin: 12, hMax: 28, step: [38, 56], haze: 0.3 },
@@ -104,6 +106,7 @@ function buildBlocks(): Block[] {
         h,
         glass: rng() < 0.3,
         tone: 0,
+        haze: row.haze,
       };
       const base = block.glass ? GLASS[Math.floor(rng() * GLASS.length)] : TONES[Math.floor(rng() * TONES.length)];
       block.tone = mix(base, HAZE_COLOR, row.haze); // farther rows fade toward the sky color
