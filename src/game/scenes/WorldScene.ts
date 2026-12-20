@@ -42,6 +42,7 @@ export class WorldScene extends Phaser.Scene {
   private player!: Player;
   private crowd!: CrowdManager;
   private wildlife!: WildlifeManager;
+  private surroundings!: SurroundingsView;
   private cameraController!: CameraController;
   private marker!: Phaser.GameObjects.Arc;
   private floorView!: FloorView;
@@ -60,7 +61,7 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(COLORS.background);
     this.grid = createCourtyardGrid();
 
-    new SurroundingsView(this);
+    this.surroundings = new SurroundingsView(this);
     this.floorView = new FloorView(this);
     this.kaabaView = new KaabaView(this);
     new FeatureView(this);
@@ -102,6 +103,7 @@ export class WorldScene extends Phaser.Scene {
         minY: Math.min(...ys) - PAN_MARGIN_M,
         maxY: Math.max(...ys) + PAN_MARGIN_M,
       },
+      { x: 0, y: -95 },
     );
     this.cameraController.start();
     const lookDoor = STATION_DOORS.find((d) => d.stationId === look);
@@ -133,6 +135,7 @@ export class WorldScene extends Phaser.Scene {
 
   update(_time: number, delta: number): void {
     this.updatePinch();
+    this.surroundings.update(delta);
     this.cameraController.update(delta);
     const zoom = this.cameras.main.zoom;
     this.player.update(delta, zoom);
