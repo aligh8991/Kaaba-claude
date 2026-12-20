@@ -44,7 +44,8 @@ src/
     entities/movement.ts  Walking speed and path-following helpers
     entities/FeatureView.ts Draws the Hijr Ismail and the Maqam Ibrahim
     wildlife/             Pigeons (they scatter when you come close), circling birds and butterflies
-    entities/SurroundingsView.ts Scenery beyond the gallery: minarets, clock tower, buildings, hills (unreachable)
+    entities/SurroundingsView.ts Scenery beyond the gallery: sky with drifting clouds, hills, plaza, skyline, minarets, clock tower (unreachable)
+    art/skylineArt.ts     Painted scenery art (detailed buildings, minarets, clock tower, hills, sky, clouds), drawn once on canvases
     world/surroundings.ts Scenery data (stylized, not surveyed)
     interiors/RoomPeople.ts Staff and learners inside the station rooms (scenery only)
     crowd/                Pilgrims: tawaf walkers on rings around the Kaaba and wanderers (scenery only, no interaction)
