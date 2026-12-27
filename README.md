@@ -30,6 +30,7 @@ The build uses a relative base path, so no configuration is needed for any repos
 
 ```
 src/
+  audio/                Procedural sound (Web Audio): footsteps, crowd, wind, mosque atmosphere, with volume and mute per category
   main.tsx              Entry point
   app/App.tsx           App shell: screen flow (loading, menu, world) and settings
   ui/                   React interface only (menu, settings, loading, orientation notice)
@@ -44,9 +45,11 @@ src/
     entities/movement.ts  Walking speed and path-following helpers
     entities/FeatureView.ts Draws the Hijr Ismail and the Maqam Ibrahim
     wildlife/             Pigeons (they scatter when you come close), circling birds and butterflies
-    entities/SurroundingsView.ts Scenery beyond the gallery: sky with drifting clouds, hills, plaza, skyline, minarets, clock tower (unreachable)
-    art/skylineArt.ts     Painted scenery art (detailed buildings, minarets, clock tower, hills, sky, clouds), drawn once on canvases
-    world/surroundings.ts Scenery data (stylized, not surveyed)
+    entities/SurroundingsView.ts Scenery beyond the gallery: day, dusk and night sky with sun, moon, stars and clouds; mountains, desert, plaza, minarets (unreachable)
+    entities/LightingView.ts Applies the time of day: a light map that darkens the world at night and keeps the courtyard, arcade and Kaaba lit
+    art/skylineArt.ts     Painted scenery art (minarets, mountains, desert, plaza, sky, clouds, moon), drawn once on canvases
+    world/surroundings.ts Scenery data: minaret placement on the building's corners, mountain layers
+    world/timeOfDay.ts    Sun position for Makkah and the lighting for it (automatic, always day, always night)
     interiors/RoomPeople.ts Staff and learners inside the station rooms (scenery only)
     crowd/                Pilgrims: tawaf walkers on rings around the Kaaba and wanderers (scenery only, no interaction)
     character/appearance.ts Gender, skin tone and outfit options; saved in the device settings
@@ -80,6 +83,13 @@ tests/                  Collision, pathfinding, gallery and station tests (vites
 
 World data is measured on a north-up satellite view. `WORLD_ROTATION_DEG` in `src/game/world/worldData.ts` rotates the whole
 layout on screen. At `92.5` the Kaaba's door and Black Stone face the player; set it to `0` for true north-up.
+
+## Day and night, and sound
+
+The lighting follows the real sun for Makkah using the visitor's clock (sunrise and sunset glow, night with stars and moon).
+The sun/moon button cycles automatic, always day and always night. Sound is generated in the browser (no audio files):
+each of footsteps, crowd, wind and mosque atmosphere has its own volume and on/off switch in Settings. No recitation or
+adhan is generated; licensed recordings can be added later. Use `?time=day` or `?time=night` to force the lighting.
 
 ## Controls
 
