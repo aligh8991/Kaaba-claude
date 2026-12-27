@@ -76,22 +76,11 @@ describe('crowd', () => {
   });
 });
 
-import { BLOCKS, CLOCK_TOWER, MINARETS } from '../src/game/world/surroundings';
-import { GALLERY } from '../src/game/world/gallery';
+import { MINARETS, chooseMinarets } from '../src/game/world/surroundings';
 import { kaabaFrontDepth, kaabaGeometry } from '../src/game/art/kaabaArt';
 import { STATIONS } from '../src/game/stations/stations';
 import { NavGrid } from '../src/game/world/NavGrid';
 import { NAV_CELL_M, PLAYER_RADIUS_M } from '../src/game/world/worldData';
-
-function insidePolygon(p: { x: number; y: number }, poly: readonly { x: number; y: number }[]): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i];
-    const b = poly[j];
-    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-}
 
 describe('depth sorting around the Kaaba', () => {
   it('uses the lowest ground line at each x, so people in front of a slanted wall are drawn in front', () => {
@@ -107,11 +96,33 @@ describe('depth sorting around the Kaaba', () => {
 });
 
 describe('scenery', () => {
-  it('stays outside the walkable area', () => {
-    for (const b of BLOCKS) expect(insidePolygon({ x: b.x, y: b.y - b.d / 2 }, GALLERY.outer)).toBe(false);
-    for (const m of MINARETS) expect(insidePolygon(m, GALLERY.outer)).toBe(false);
-    expect(insidePolygon(CLOCK_TOWER, GALLERY.outer)).toBe(false);
-    expect(MINARETS.length).toBeGreaterThan(0);
+  it('places a handful of minarets on the corners of the building, well spaced and not on the walking area', () => {
+    expect(MINARETS.length).toBeGreaterThanOrEqual(4);
+    expect(MINARETS.length).toBeLessThanOrEqual(8);
+    for (const m of MINARETS) expect(grid.isWalkablePoint(m)).toBe(false);
+    for (let i = 0; i < MINARETS.length; i++) {
+      for (let j = i + 1; j < MINARETS.length; j++) {
+        expect(Math.hypot(MINARETS[i].x - MINARETS[j].x, MINARETS[i].y - MINARETS[j].y)).toBeGreaterThanOrEqual(55);
+      }
+    }
+  });
+
+  it('only chooses real corners', () => {
+    const square = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+      { x: 0, y: 100 },
+    ];
+    expect(chooseMinarets(square)).toHaveLength(4);
+    const nearlyStraight = [
+      { x: 0, y: 0 },
+      { x: 50, y: 2 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+      { x: 0, y: 100 },
+    ];
+    expect(chooseMinarets(nearlyStraight).length).toBeLessThanOrEqual(4);
   });
 });
 
