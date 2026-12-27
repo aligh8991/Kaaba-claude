@@ -1,8 +1,10 @@
 import Phaser from 'phaser';
 import { eventBus } from '../../core/eventBus';
+import { audioEngine } from '../../audio/AudioEngine';
 import { CameraController } from '../camera/CameraController';
 import { CrowdManager } from '../crowd/CrowdManager';
 import { FeatureView } from '../entities/FeatureView';
+import { LightingView } from '../entities/LightingView';
 import { SurroundingsView } from '../entities/SurroundingsView';
 import { FloorView } from '../entities/FloorView';
 import { GalleryView } from '../entities/GalleryView';
@@ -17,7 +19,8 @@ import type { NavGrid } from '../world/NavGrid';
 import { createCourtyardGrid } from '../world/obstacles';
 import { findPath } from '../world/pathfinding';
 import { SPAWN, type Point } from '../world/worldData';
-import { loadAppearance } from '../../settings/storage';
+import { loadAppearance, loadSettings, saveSettings } from '../../settings/storage';
+import { parseTimeMode, resolveLighting, type TimeMode } from '../world/timeOfDay';
 
 const COLORS = {
   background: 0xeadfc4,
@@ -43,6 +46,9 @@ export class WorldScene extends Phaser.Scene {
   private crowd!: CrowdManager;
   private wildlife!: WildlifeManager;
   private surroundings!: SurroundingsView;
+  private lightingView!: LightingView;
+  private timeMode: TimeMode = 'auto';
+  private lightingClock = 0;
   private cameraController!: CameraController;
   private marker!: Phaser.GameObjects.Arc;
   private floorView!: FloorView;
@@ -70,12 +76,17 @@ export class WorldScene extends Phaser.Scene {
     if (params.get('debug') === 'nav') this.drawNavDebug();
     const jump = params.get('interior');
     const look = params.get('look');
+    this.timeMode = parseTimeMode(params.get('time') ?? loadSettings().timeMode);
+    this.lightingView = new LightingView(this, this.surroundings, this.galleryView);
+    this.applyLighting();
 
     this.marker = this.add.circle(0, 0, MARKER_RADIUS_M).setStrokeStyle(MARKER_RADIUS_M * 0.35, COLORS.marker).setVisible(false);
     this.marker.setFillStyle(COLORS.marker, 0.18);
 
     this.player = new Player(this, SPAWN, loadAppearance());
     this.player.onArrive = () => this.marker.setVisible(false);
+    this.player.onStep = () => audioEngine.footstep('marble');
+    audioEngine.setPlace('courtyard');
     this.crowd = new CrowdManager(this, this.grid);
     this.wildlife = new WildlifeManager(this, this.grid);
 
@@ -114,6 +125,11 @@ export class WorldScene extends Phaser.Scene {
       if (this.scene.isActive()) this.tracker.activate();
     });
     const offRecenter = eventBus.on('camera:recenter', () => this.cameraController.recenter());
+    const offTime = eventBus.on('time:mode', (mode) => {
+      this.timeMode = mode;
+      saveSettings({ ...loadSettings(), timeMode: mode });
+      this.applyLighting();
+    });
     this.events.on(Phaser.Scenes.Events.WAKE, this.handleWake, this);
     this.input.on(Phaser.Input.Events.POINTER_UP, this.handlePointerUp, this);
     this.input.on(Phaser.Input.Events.POINTER_MOVE, this.handlePointerMove, this);
@@ -125,6 +141,7 @@ export class WorldScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
       offActivate();
       offRecenter();
+      offTime();
       this.events.off(Phaser.Scenes.Events.WAKE, this.handleWake, this);
       this.input.off(Phaser.Input.Events.POINTER_UP, this.handlePointerUp, this);
       this.input.off(Phaser.Input.Events.POINTER_MOVE, this.handlePointerMove, this);
@@ -136,6 +153,11 @@ export class WorldScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     this.updatePinch();
     this.surroundings.update(delta);
+    this.lightingClock += delta;
+    if (this.lightingClock > 1000) {
+      this.lightingClock = 0;
+      this.applyLighting();
+    }
     this.cameraController.update(delta);
     const zoom = this.cameras.main.zoom;
     this.player.update(delta, zoom);
@@ -146,6 +168,14 @@ export class WorldScene extends Phaser.Scene {
     this.galleryView.update(delta, this.player.position);
     if (!this.entering) this.tracker.update(this.player.position);
     this.marker.setScale(Math.max(1, MARKER_MIN_SCREEN_RADIUS_PX / (zoom * MARKER_RADIUS_M)));
+    audioEngine.setZoom(zoom / PIXEL_RATIO);
+  }
+
+  /** Sets the lighting for the current time of day (real Makkah time, or forced day or night). */
+  private applyLighting(): void {
+    const lighting = resolveLighting(this.timeMode, new Date());
+    this.lightingView.apply(lighting);
+    audioEngine.setNight(lighting.night);
   }
 
   /** Fades out, then opens the station's interior. This scene sleeps so everything stays exactly as it was. */
@@ -165,6 +195,7 @@ export class WorldScene extends Phaser.Scene {
   private handleWake(): void {
     this.entering = false;
     this.tracker.reset();
+    audioEngine.setPlace('courtyard');
     this.cameras.main.fadeIn(220, 234, 223, 196);
   }
 
