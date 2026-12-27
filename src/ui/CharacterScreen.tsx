@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { OUTFITS, SKIN_TONES, type Appearance, type Gender } from '../game/character/appearance';
+import { audioEngine } from '../audio/AudioEngine';
 import { useI18n } from '../i18n/I18nProvider';
 import { loadAppearance, saveAppearance } from '../settings/storage';
 import { CharacterPreview } from './CharacterPreview';
@@ -18,6 +19,7 @@ export function CharacterScreen({ onConfirm, onBack }: Props) {
 
   const setGender = (gender: Gender) => setAppearance((a) => (a.gender === gender ? a : { ...a, gender, outfit: 0 }));
   const confirm = () => {
+    audioEngine.start();
     saveAppearance(appearance);
     onConfirm();
   };

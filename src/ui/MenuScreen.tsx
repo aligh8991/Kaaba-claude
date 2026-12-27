@@ -1,3 +1,4 @@
+import { audioEngine } from '../audio/AudioEngine';
 import { useI18n } from '../i18n/I18nProvider';
 import { GeometricStar } from './GeometricStar';
 
@@ -15,7 +16,14 @@ export function MenuScreen({ onStart, onChangeCharacter, onOpenSettings }: Props
       <h1 className="title">{t('app.title')}</h1>
       <p className="tagline">{t('app.tagline')}</p>
       <div className="actions">
-        <button type="button" className="btn btn--primary" onClick={onStart}>
+        <button
+          type="button"
+          className="btn btn--primary"
+          onClick={() => {
+            audioEngine.start(); // browsers only allow sound after a tap
+            onStart();
+          }}
+        >
           {t('menu.start')}
         </button>
         <button type="button" className="btn" onClick={onChangeCharacter}>
