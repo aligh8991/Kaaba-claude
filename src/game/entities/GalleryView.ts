@@ -114,6 +114,8 @@ function pointInPolygon(p: Point, poly: readonly Point[]): boolean {
 
 interface Segment {
   objects: Phaser.GameObjects.Graphics[];
+  /** Warm lamp light inside the openings; shown at night. */
+  glows: Phaser.GameObjects.Graphics[];
   /** Ground and screen areas that hide the player; the segment fades while the player is inside one. */
   cover: Point[][];
   alpha: number;
@@ -121,6 +123,7 @@ interface Segment {
 
 export class GalleryView {
   private readonly segments: Segment[] = [];
+  private night = 0;
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -138,7 +141,13 @@ export class GalleryView {
       const covered = seg.cover.some((poly) => pointInPolygon(player, poly));
       seg.alpha += ((covered ? FADE_ALPHA : 1) - seg.alpha) * k;
       for (const g of seg.objects) g.setAlpha(seg.alpha);
+      for (const glow of seg.glows) glow.setAlpha(this.night * 0.85 * seg.alpha);
     }
+  }
+
+  /** 0 = day, 1 = night: the arches and windows glow with lamp light. */
+  setNight(n: number): void {
+    this.night = n;
   }
 
   private graphics(depth: number): Phaser.GameObjects.Graphics {
@@ -181,6 +190,7 @@ export class GalleryView {
     objects.push(roof);
 
     const step = e.length / e.bays;
+    const glows: Phaser.GameObjects.Graphics[] = [];
     for (let j = 0; j < e.bays; j++) {
       const origin = { x: e.a.x + e.dir.x * step * j, y: e.a.y + e.dir.y * step * j };
       const g = this.graphics(origin.y + e.dir.y * step * 0.5);
@@ -191,6 +201,9 @@ export class GalleryView {
       fill(g, isDoorBay ? C.gold : C.stoneLight, archPolygon(at, 0.33, step - 0.33, SPRING_V)); // arch frame (gold marks a station entrance)
       fill(g, C.dark, archPolygon(at, 0.55, step - 0.55, SPRING_V)); // opening into the arcade
       fill(g, C.floorGlimpse, rect(at, 0.55, 0, step - 0.55, 0.8));
+      const glow = this.graphics((g.depth as number) + 0.001).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
+      fill(glow, 0xffb85c, archPolygon(at, 0.7, step - 0.7, SPRING_V - 0.1), 0.9);
+      glows.push(glow);
       const door = doorsHere.find((d) => d.bay === j);
       if (door) stationSign(g, at, door.stationId, step / 2, 6.95);
       column(g, at, 0);
@@ -202,7 +215,7 @@ export class GalleryView {
     }
 
     const ringQuad: Point[] = [e.a, e.b, e.ob, e.oa];
-    return { objects, cover: [ringQuad], alpha: 1 };
+    return { objects, glows, cover: [ringQuad], alpha: 1 };
   }
 
   /** A side between the camera and the courtyard: its outer wall and roof hide what is behind it. */
@@ -222,6 +235,11 @@ export class GalleryView {
       fill(g, C.window, archPolygon(at, u + step * 0.33, u + step * 0.67, 3.4));
     }
     fill(g, C.stoneDark, rect(at, 0, WALL_H - 0.5, outerLen, WALL_H));
+    const windowGlow = this.graphics(depth + 0.001).setBlendMode(Phaser.BlendModes.ADD).setAlpha(0);
+    for (let j = 0; j < e.bays; j++) {
+      const u = step * j;
+      fill(windowGlow, 0xffb85c, archPolygon(at, u + step * 0.34, u + step * 0.66, 3.4), 0.85);
+    }
     fill(g, C.roof, roofQuad);
 
     const bayStep = e.length / e.bays;
@@ -236,6 +254,6 @@ export class GalleryView {
 
     const ringQuad: Point[] = [e.a, e.b, e.ob, e.oa];
     const cover: Point[][] = [ringQuad, wallQuad, roofQuad];
-    return { objects: [g], cover, alpha: 1 };
+    return { objects: [g], glows: [windowGlow], cover, alpha: 1 };
   }
 }

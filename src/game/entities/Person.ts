@@ -13,6 +13,8 @@ export class Person {
   readonly container: Phaser.GameObjects.Container;
   private readonly sprite: Phaser.GameObjects.Image;
   private phase = Math.random() * Math.PI * 2;
+  private lastStepIndex = 0;
+  private stepFlag = false;
 
   /** `minScreenHeightPx` is the smallest the figure may appear on screen, in device pixels. */
   constructor(
@@ -33,13 +35,24 @@ export class Person {
     return { x: this.container.x, y: this.container.y };
   }
 
+  /** True on the frame a foot landed. */
+  stepped(): boolean {
+    return this.stepFlag;
+  }
+
   /** Updates size, facing, sway and draw order. `dirX` is the horizontal movement this frame. */
   animate(deltaMs: number, moving: boolean, dirX: number, cameraZoom: number): void {
     this.container.setScale(Math.max(1, this.minScreenHeightPx / (cameraZoom * FIGURE_HEIGHT_M)));
     this.container.setDepth(this.container.y);
     if (Math.abs(dirX) > 0.005) this.sprite.setFlipX(dirX < 0);
+    this.stepFlag = false;
     if (moving) {
       this.phase += deltaMs * 0.013;
+      const stepIndex = Math.floor(this.phase / Math.PI);
+      if (stepIndex !== this.lastStepIndex) {
+        this.lastStepIndex = stepIndex;
+        this.stepFlag = true;
+      }
       this.sprite.y = -Math.abs(Math.sin(this.phase)) * 0.07;
       this.sprite.rotation = Math.sin(this.phase) * 0.045;
     } else {
