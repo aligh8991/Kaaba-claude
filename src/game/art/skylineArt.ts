@@ -1,20 +1,23 @@
 import { WALL_VIEW_SCALE } from './kaabaArt';
 import { createCanvas, mulberry32 } from './pixelUtils';
-import type { Block, ClockTower, Minaret } from '../world/surroundings';
+import { ridgeHeight, type Minaret, type MountainLayer } from '../world/surroundings';
+import type { Point } from '../world/worldData';
 
 /**
- * Painted scenery for the view beyond the gallery. Each piece is drawn once onto a canvas (soft shading, windows,
- * details), then shown as a picture. Colors are baked for daytime.
+ * Painted scenery for the view beyond the gallery: minarets, mountains, desert, the paved plaza, the sky.
+ * Each piece is drawn once onto a canvas (smooth shading, fine detail), then shown as a picture.
  */
 
 const K = WALL_VIEW_SCALE;
 
 export interface Painted {
   canvas: HTMLCanvasElement;
-  /** Pixel position of the object's ground point (front center) inside the canvas. */
+  /** Pixel position of the object's anchor point inside the canvas. */
   originX: number;
   originY: number;
 }
+
+type Ctx = CanvasRenderingContext2D;
 
 const css = (hex: number, alpha = 1): string => {
   const r = (hex >> 16) & 255;
@@ -23,507 +26,465 @@ const css = (hex: number, alpha = 1): string => {
   return alpha >= 1 ? `rgb(${r},${g},${b})` : `rgba(${r},${g},${b},${alpha})`;
 };
 
-/** Mixes a color toward white (amount > 0) or black (amount < 0). */
-function shade(hex: number, amount: number): number {
-  const target = amount >= 0 ? 255 : 0;
-  const t = Math.abs(amount);
-  const ch = (s: number): number => Math.round(((hex >> s) & 255) * (1 - t) + target * t);
-  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
-}
-
 function mix(a: number, b: number, t: number): number {
   const ch = (s: number): number => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t);
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
 
-type Ctx = CanvasRenderingContext2D;
+const smoothstep = (a: number, b: number, v: number): number => {
+  const t = Math.max(0, Math.min(1, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
 
-function verticalGradient(ctx: Ctx, y0: number, y1: number, top: string, bottom: string): CanvasGradient {
-  const g = ctx.createLinearGradient(0, y0, 0, y1);
-  g.addColorStop(0, top);
-  g.addColorStop(1, bottom);
-  return g;
-}
-
-/* ------------------------------------------------------------------ buildings */
-
-/** A tower block with windows, a lit edge, a shaded edge, rooftop equipment and a cast shadow. */
-export function paintBlock(b: Block, ppm: number, haze: number, hazeColor: number): Painted {
-  const rng = mulberry32(Math.round(b.x * 31 + b.y * 17 + b.h * 7));
-  const shadowLen = Math.min(b.h * 0.3, 16);
-  const padL = shadowLen + 2;
-  const padR = 2;
-  const padTop = 12;
-  const padBottom = 2;
-  const W = Math.ceil((b.w + padL + padR) * ppm);
-  const H = Math.ceil((b.h * K + b.d + padTop + padBottom) * ppm);
-  const { canvas, ctx } = createCanvas(W, H);
-  const ox = (padL + b.w / 2) * ppm;
-  const oy = (b.h * K + b.d + padTop) * ppm;
-  const X = (x: number): number => ox + x * ppm; // x relative to the block center
-  const Y = (y: number, h: number): number => oy + y * ppm - h * K * ppm; // y relative to the front edge
-
-  const tone = b.tone;
-  const lit = mix(shade(tone, 0.1), hazeColor, 0);
-  const dark = shade(tone, -0.13);
-  const x0 = -b.w / 2;
-  const x1 = b.w / 2;
-  const yB = -b.d;
-
-  // Cast shadow toward the lower left (the sun is up and to the right).
-  ctx.fillStyle = 'rgba(70,52,28,0.17)';
-  ctx.beginPath();
-  ctx.moveTo(X(x0), Y(0, 0));
-  ctx.lineTo(X(x1), Y(0, 0));
-  ctx.lineTo(X(x1 - shadowLen), Y(shadowLen * 0.35, 0));
-  ctx.lineTo(X(x0 - shadowLen), Y(shadowLen * 0.35, 0));
-  ctx.closePath();
-  ctx.fill();
-
-  const stepped = b.h > 45 && rng() < 0.45;
-  const lowerH = stepped ? b.h * 0.68 : b.h;
-  const upperW = b.w * 0.76;
-
-  const faceGradient = verticalGradient(ctx, Y(0, lowerH), Y(0, 0), css(lit), css(tone));
-  const drawBody = (left: number, right: number, hFrom: number, hTo: number): void => {
-    ctx.fillStyle = faceGradient;
-    ctx.fillRect(X(left), Y(0, hTo), (right - left) * ppm, (hTo - hFrom) * K * ppm);
-    ctx.fillStyle = css(shade(tone, 0.18), 0.5); // lit edge
-    ctx.fillRect(X(left), Y(0, hTo), 0.7 * ppm, (hTo - hFrom) * K * ppm);
-    ctx.fillStyle = css(dark, 0.55); // shaded edge
-    ctx.fillRect(X(right) - (right - left) * 0.22 * ppm, Y(0, hTo), (right - left) * 0.22 * ppm, (hTo - hFrom) * K * ppm);
-  };
-
-  const drawWindows = (left: number, right: number, hFrom: number, hTo: number): void => {
-    const cols = Math.max(2, Math.floor((right - left) / 2.6));
-    const colW = (right - left - 2) / cols;
-    const floors = Math.floor((hTo - hFrom - 3) / 3.7);
-    for (let r = 0; r < floors; r++) {
-      const hh = hFrom + 2.6 + r * 3.7;
-      for (let c = 0; c < cols; c++) {
-        const wx = left + 1 + c * colW + colW * 0.18;
-        const glass = b.glass ? mix(0x6f8fa3, hazeColor, haze * 0.7) : mix(shade(tone, -0.42), hazeColor, haze * 0.7);
-        const warm = rng() < 0.1 && !b.glass;
-        ctx.fillStyle = css(warm ? mix(0xe8c56e, hazeColor, haze * 0.6) : glass, b.glass ? 0.9 : 0.85);
-        ctx.fillRect(X(wx), Y(0, hh + 1.9), colW * 0.64 * ppm, 1.9 * K * ppm);
-        if (b.glass) {
-          ctx.fillStyle = 'rgba(255,255,255,0.28)';
-          ctx.fillRect(X(wx), Y(0, hh + 1.9), colW * 0.64 * ppm * 0.35, 1.9 * K * ppm);
-        }
-      }
-    }
-  };
-
-  drawBody(x0, x1, 0, lowerH);
-  drawWindows(x0, x1, 0, lowerH);
-  ctx.fillStyle = css(shade(tone, -0.3), 0.55); // base band
-  ctx.fillRect(X(x0), Y(0, 2.4), b.w * ppm, 2.4 * K * ppm);
-
-  const drawRoof = (left: number, right: number, h: number, depth: number): void => {
-    ctx.fillStyle = css(shade(tone, 0.22));
-    ctx.beginPath();
-    ctx.moveTo(X(left), Y(0, h));
-    ctx.lineTo(X(right), Y(0, h));
-    ctx.lineTo(X(right), Y(-depth, h));
-    ctx.lineTo(X(left), Y(-depth, h));
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = css(shade(tone, -0.2), 0.7);
-    ctx.fillRect(X(left), Y(0, h) - 0.5 * ppm * K, (right - left) * ppm, 0.5 * ppm * K); // cornice
-    const boxes = 1 + Math.floor(rng() * 3);
-    for (let i = 0; i < boxes; i++) {
-      const bw = 1.8 + rng() * 2.4;
-      const bx = left + 1.2 + rng() * Math.max(0.1, right - left - bw - 2.4);
-      const by = -depth * (0.2 + rng() * 0.6);
-      const bh = 1.2 + rng();
-      ctx.fillStyle = css(shade(tone, -0.1));
-      ctx.fillRect(X(bx), Y(by, h + bh), bw * ppm, bh * K * ppm);
-      ctx.fillStyle = css(shade(tone, 0.28));
-      ctx.fillRect(X(bx), Y(by, h + bh) - 0.7 * ppm * K, bw * ppm, 0.7 * ppm * K);
-    }
-  };
-
-  if (stepped) {
-    drawRoof(x0, x1, lowerH, b.d);
-    const ux0 = -upperW / 2;
-    const ux1 = upperW / 2;
-    drawBody(ux0, ux1, lowerH, b.h);
-    drawWindows(ux0, ux1, lowerH, b.h);
-    drawRoof(ux0, ux1, b.h, b.d * 0.8);
-  } else {
-    drawRoof(x0, x1, b.h, b.d);
-  }
-  void yB;
-
-  if (b.h > 55) {
-    ctx.strokeStyle = css(shade(tone, -0.35));
-    ctx.lineWidth = Math.max(1, 0.18 * ppm);
-    ctx.beginPath();
-    ctx.moveTo(X(0), Y(-b.d * 0.4, b.h));
-    ctx.lineTo(X(0), Y(-b.d * 0.4, b.h + 9));
-    ctx.stroke();
-    ctx.fillStyle = '#d6543f';
-    ctx.beginPath();
-    ctx.arc(X(0), Y(-b.d * 0.4, b.h + 9), 0.35 * ppm, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  return { canvas, originX: ox, originY: oy };
+function hash(ix: number, iy: number): number {
+  let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 /* ------------------------------------------------------------------- minaret */
 
-function gold(ctx: Ctx, x: number, y: number, w: number, h: number): void {
-  const g = ctx.createLinearGradient(x, y, x, y + h);
-  g.addColorStop(0, '#e8c56e');
-  g.addColorStop(1, '#a8782c');
+function goldBar(ctx: Ctx, x: number, y: number, w: number, h: number): void {
+  const g = ctx.createLinearGradient(x, y, x + w, y);
+  g.addColorStop(0, '#f0d27c');
+  g.addColorStop(0.5, '#c79a3b');
+  g.addColorStop(1, '#8a6420');
   ctx.fillStyle = g;
   ctx.fillRect(x, y, w, h);
 }
 
-/** A tall minaret: two-tone shaft with courses and niches, gold bands, railed balconies, lantern and a gold-tipped cap. */
+/**
+ * A slender minaret: a smoothly shaded octagonal shaft with pointed windows and stone courses, a gold-trimmed
+ * collar under each balcony, balconies with arcaded railings, a lantern, and a lead-grey cap with a gold finial.
+ * Anchor: the foot of the tower.
+ */
 export function paintMinaret(m: Minaret, ppm: number): Painted {
   const h = m.height;
   const shaftH = h * 0.8;
-  const baseW = 5.4;
-  const topW = 3.7;
-  const W = Math.ceil(16 * ppm);
-  const H = Math.ceil((h * 1.12 * K + 9) * ppm);
+  const baseW = 5.6;
+  const topW = 3.8;
+  const W = Math.ceil(26 * ppm);
+  const H = Math.ceil((h * 1.12 * K + 12) * ppm);
   const { canvas, ctx } = createCanvas(W, H);
-  const ox = (W / 2) * 1;
-  const oy = (h * 1.12 * K + 5) * ppm;
+  const ox = W * 0.62;
+  const oy = (h * 1.12 * K + 7) * ppm;
   const X = (x: number): number => ox + x * ppm;
   const Y = (hgt: number): number => oy - hgt * K * ppm;
   const widthAt = (hgt: number): number => baseW + (topW - baseW) * (hgt / shaftH);
 
-  // Ground shadow to the lower left.
-  ctx.fillStyle = 'rgba(70,52,28,0.2)';
+  // Soft shadow stretching to the lower left.
+  const shadow = ctx.createLinearGradient(X(0), oy, X(-22), oy + 8 * ppm);
+  shadow.addColorStop(0, 'rgba(60,45,25,0.26)');
+  shadow.addColorStop(1, 'rgba(60,45,25,0)');
+  ctx.fillStyle = shadow;
   ctx.beginPath();
   ctx.moveTo(X(-baseW / 2), oy);
   ctx.lineTo(X(baseW / 2), oy);
-  ctx.lineTo(X(-baseW / 2 - 16), oy + 6 * ppm);
-  ctx.lineTo(X(-baseW / 2 - 19), oy + 4 * ppm);
+  ctx.lineTo(X(-10), oy + 9 * ppm);
+  ctx.lineTo(X(-26), oy + 5 * ppm);
   ctx.closePath();
   ctx.fill();
 
-  // Stone podium.
-  ctx.fillStyle = css(0xe0d6bc);
-  ctx.fillRect(X(-baseW / 2 - 1.2), Y(3), (baseW + 2.4) * ppm, 3 * K * ppm);
-  ctx.fillStyle = css(0xcdc1a2);
-  ctx.fillRect(X(-baseW / 2 - 1.2), Y(0.7), (baseW + 2.4) * ppm, 0.7 * K * ppm);
+  // Podium.
+  const podium = ctx.createLinearGradient(X(-baseW / 2 - 1.4), 0, X(baseW / 2 + 1.4), 0);
+  podium.addColorStop(0, '#efe6cd');
+  podium.addColorStop(1, '#bfb393');
+  ctx.fillStyle = podium;
+  ctx.fillRect(X(-baseW / 2 - 1.4), Y(3.4), (baseW + 2.8) * ppm, 3.4 * K * ppm);
+  ctx.fillStyle = 'rgba(70,55,30,0.35)';
+  ctx.fillRect(X(-baseW / 2 - 1.4), Y(0.8), (baseW + 2.8) * ppm, 0.8 * K * ppm);
 
-  // Shaft: lit left face and shaded right face.
-  const face = (side: -1 | 1, color: string): void => {
-    ctx.fillStyle = color;
+  // Shaft: three visible faces of the octagon, shaded smoothly (left lit, middle softer, right in shade).
+  const faceEdges = [-1, -0.34, 0.34, 1];
+  const faceColors = [
+    ['#f6efdb', '#ebe1c6'],
+    ['#ebe1c6', '#dccfae'],
+    ['#d6c9a8', '#bcae8b'],
+  ];
+  for (let f = 0; f < 3; f++) {
+    const a = faceEdges[f];
+    const b = faceEdges[f + 1];
+    const grad = ctx.createLinearGradient(X(a * baseW / 2), 0, X(b * baseW / 2), 0);
+    grad.addColorStop(0, faceColors[f][0]);
+    grad.addColorStop(1, faceColors[f][1]);
+    ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.moveTo(X(0), Y(3));
-    ctx.lineTo(X(side * widthAt(3) / 2), Y(3));
-    ctx.lineTo(X(side * widthAt(shaftH) / 2), Y(shaftH));
-    ctx.lineTo(X(0), Y(shaftH));
+    ctx.moveTo(X(a * widthAt(3.4) / 2), Y(3.4));
+    ctx.lineTo(X(b * widthAt(3.4) / 2), Y(3.4));
+    ctx.lineTo(X(b * widthAt(shaftH) / 2), Y(shaftH));
+    ctx.lineTo(X(a * widthAt(shaftH) / 2), Y(shaftH));
     ctx.closePath();
     ctx.fill();
-  };
-  face(-1, css(0xf1e9d4));
-  face(1, css(0xd1c6a9));
-  ctx.strokeStyle = 'rgba(120,100,60,0.16)';
-  ctx.lineWidth = Math.max(1, 0.06 * ppm);
-  for (let hgt = 6; hgt < shaftH; hgt += 3.2) {
+  }
+  // Stone courses and edge lines.
+  ctx.strokeStyle = 'rgba(110,90,55,0.14)';
+  ctx.lineWidth = Math.max(1, 0.05 * ppm);
+  for (let hgt = 5; hgt < shaftH; hgt += 2.6) {
     ctx.beginPath();
     ctx.moveTo(X(-widthAt(hgt) / 2), Y(hgt));
     ctx.lineTo(X(widthAt(hgt) / 2), Y(hgt));
     ctx.stroke();
   }
-  // Pointed niches in two columns, one per face.
-  for (let hgt = 9; hgt < shaftH * 0.55; hgt += 11) {
-    for (const cx of [-widthAt(hgt) / 4, widthAt(hgt) / 4]) {
-      ctx.fillStyle = 'rgba(80,60,30,0.28)';
+  ctx.strokeStyle = 'rgba(90,70,40,0.28)';
+  ctx.lineWidth = Math.max(1, 0.08 * ppm);
+  for (const e of [-0.34, 0.34]) {
+    ctx.beginPath();
+    ctx.moveTo(X(e * widthAt(3.4) / 2), Y(3.4));
+    ctx.lineTo(X(e * widthAt(shaftH) / 2), Y(shaftH));
+    ctx.stroke();
+  }
+  // Pointed windows on the middle face, in a ladder.
+  for (let hgt = 8; hgt < shaftH * 0.6; hgt += 9.5) {
+    const w = widthAt(hgt) * 0.17;
+    ctx.fillStyle = '#6a5a3d';
+    ctx.beginPath();
+    ctx.moveTo(X(-w), Y(hgt));
+    ctx.lineTo(X(-w), Y(hgt + 3.4));
+    ctx.quadraticCurveTo(X(0), Y(hgt + 6.2), X(w), Y(hgt + 3.4));
+    ctx.lineTo(X(w), Y(hgt));
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#2e2515';
+    ctx.beginPath();
+    ctx.moveTo(X(-w * 0.62), Y(hgt + 0.3));
+    ctx.lineTo(X(-w * 0.62), Y(hgt + 3.2));
+    ctx.quadraticCurveTo(X(0), Y(hgt + 5.5), X(w * 0.62), Y(hgt + 3.2));
+    ctx.lineTo(X(w * 0.62), Y(hgt + 0.3));
+    ctx.closePath();
+    ctx.fill();
+  }
+  // Ambient darkening at the foot.
+  const foot = ctx.createLinearGradient(0, Y(0), 0, Y(14));
+  foot.addColorStop(0, 'rgba(70,55,30,0.28)');
+  foot.addColorStop(1, 'rgba(70,55,30,0)');
+  ctx.fillStyle = foot;
+  ctx.fillRect(X(-baseW / 2), Y(14), baseW * ppm, 11 * K * ppm);
+  for (const t of [0.12, 0.38]) goldBar(ctx, X(-widthAt(h * t) / 2 - 0.2), Y(h * t + 1.2), (widthAt(h * t) + 0.4) * ppm, 1.2 * K * ppm);
+
+  // Balconies: a bracketed underside, a stone floor, an arcaded railing and a gold rail.
+  const balcony = (hgt: number, w: number): void => {
+    ctx.fillStyle = '#b8aa88';
+    for (let i = 0; i < 9; i++) {
+      const bx = -w / 2 + 0.4 + (i * (w - 0.8)) / 8;
       ctx.beginPath();
-      ctx.moveTo(X(cx - 0.55), Y(hgt));
-      ctx.lineTo(X(cx - 0.55), Y(hgt + 3));
-      ctx.quadraticCurveTo(X(cx), Y(hgt + 5.2), X(cx + 0.55), Y(hgt + 3));
-      ctx.lineTo(X(cx + 0.55), Y(hgt));
+      ctx.moveTo(X(bx - 0.4), Y(hgt));
+      ctx.lineTo(X(bx + 0.4), Y(hgt));
+      ctx.lineTo(X(bx), Y(hgt - 1.1));
       ctx.closePath();
       ctx.fill();
     }
-  }
-  for (const t of [0.12, 0.36]) gold(ctx, X(-widthAt(h * t) / 2 - 0.15), Y(h * t + 1.3), (widthAt(h * t) + 0.3) * ppm, 1.3 * K * ppm);
-
-  // Balconies with railings.
-  const balcony = (hgt: number, w: number): void => {
-    ctx.fillStyle = css(0xcdc1a2);
-    ctx.fillRect(X(-w / 2), Y(hgt), w * ppm, 1.1 * K * ppm);
-    ctx.fillStyle = css(0xe9dfc3);
-    ctx.fillRect(X(-w / 2), Y(hgt + 0.2), w * ppm, 0.25 * K * ppm);
-    ctx.strokeStyle = css(0xb3894a);
-    ctx.lineWidth = Math.max(1, 0.1 * ppm);
-    for (let i = 0; i <= 12; i++) {
-      const x = -w / 2 + 0.3 + (i * (w - 0.6)) / 12;
+    const slab = ctx.createLinearGradient(X(-w / 2), 0, X(w / 2), 0);
+    slab.addColorStop(0, '#f4ecd6');
+    slab.addColorStop(1, '#c9bc9a');
+    ctx.fillStyle = slab;
+    ctx.fillRect(X(-w / 2), Y(hgt + 0.9), w * ppm, 0.9 * K * ppm);
+    ctx.fillStyle = 'rgba(70,55,30,0.55)';
+    for (let i = 0; i < 11; i++) {
+      const bx = -w / 2 + 0.35 + (i * (w - 0.7)) / 10;
       ctx.beginPath();
-      ctx.moveTo(X(x), Y(hgt + 1.1));
-      ctx.lineTo(X(x), Y(hgt + 2.4));
-      ctx.stroke();
+      ctx.moveTo(X(bx - 0.28), Y(hgt + 0.9));
+      ctx.lineTo(X(bx - 0.28), Y(hgt + 1.9));
+      ctx.quadraticCurveTo(X(bx), Y(hgt + 2.7), X(bx + 0.28), Y(hgt + 1.9));
+      ctx.lineTo(X(bx + 0.28), Y(hgt + 0.9));
+      ctx.closePath();
+      ctx.fill();
     }
-    gold(ctx, X(-w / 2), Y(hgt + 2.6), w * ppm, 0.4 * K * ppm);
+    goldBar(ctx, X(-w / 2 - 0.1), Y(hgt + 3.1), (w + 0.2) * ppm, 0.4 * K * ppm);
   };
-  balcony(h * 0.6, 7.4);
+  balcony(h * 0.6, 7.6);
   balcony(h * 0.82, 6.6);
 
-  // Lantern above the top balcony, then a pointed cap with a finial and crescent.
-  const lanternBottom = h * 0.82 + 2.6;
-  const lanternTop = h * 0.96;
-  ctx.fillStyle = css(0xf1e9d4);
-  ctx.fillRect(X(-1.7), Y(lanternTop), 1.7 * ppm, (lanternTop - lanternBottom) * K * ppm);
-  ctx.fillStyle = css(0xd1c6a9);
-  ctx.fillRect(X(0), Y(lanternTop), 1.7 * ppm, (lanternTop - lanternBottom) * K * ppm);
-  ctx.fillStyle = 'rgba(60,45,25,0.5)';
-  for (const cx of [-0.85, 0.85]) {
+  // Lantern with small pointed windows.
+  const lanternBottom = h * 0.82 + 3.5;
+  const lanternTop = h * 0.965;
+  const lantern = ctx.createLinearGradient(X(-1.8), 0, X(1.8), 0);
+  lantern.addColorStop(0, '#f6efdb');
+  lantern.addColorStop(1, '#c3b692');
+  ctx.fillStyle = lantern;
+  ctx.fillRect(X(-1.8), Y(lanternTop), 3.6 * ppm, (lanternTop - lanternBottom) * K * ppm);
+  ctx.fillStyle = '#3a2e1b';
+  for (const cx of [-0.9, 0.9]) {
     ctx.beginPath();
-    ctx.moveTo(X(cx - 0.4), Y(lanternBottom + 0.6));
-    ctx.lineTo(X(cx - 0.4), Y(lanternBottom + 2.6));
-    ctx.quadraticCurveTo(X(cx), Y(lanternBottom + 3.8), X(cx + 0.4), Y(lanternBottom + 2.6));
-    ctx.lineTo(X(cx + 0.4), Y(lanternBottom + 0.6));
+    ctx.moveTo(X(cx - 0.42), Y(lanternBottom + 0.7));
+    ctx.lineTo(X(cx - 0.42), Y(lanternBottom + 2.7));
+    ctx.quadraticCurveTo(X(cx), Y(lanternBottom + 4), X(cx + 0.42), Y(lanternBottom + 2.7));
+    ctx.lineTo(X(cx + 0.42), Y(lanternBottom + 0.7));
     ctx.closePath();
     ctx.fill();
   }
-  gold(ctx, X(-2.2), Y(lanternTop + 0.4), 4.4 * ppm, 0.6 * K * ppm);
+  goldBar(ctx, X(-2.4), Y(lanternTop + 0.5), 4.8 * ppm, 0.6 * K * ppm);
+
+  // Cap: a pointed dome, two-tone, with gold ribs, a finial and a crescent.
   const capTop = h * 1.12;
   for (const side of [-1, 1]) {
-    ctx.fillStyle = side < 0 ? css(0xc9b388) : css(0xa8946b);
+    const g = ctx.createLinearGradient(X(0), 0, X(side * 2.7), 0);
+    g.addColorStop(0, side < 0 ? '#c9d0cf' : '#a3abab');
+    g.addColorStop(1, side < 0 ? '#8e9899' : '#6c7676');
+    ctx.fillStyle = g;
     ctx.beginPath();
-    ctx.moveTo(X(0), Y(lanternTop + 0.4));
-    ctx.lineTo(X(side * 2.5), Y(lanternTop + 0.4));
-    ctx.quadraticCurveTo(X(side * 2.1), Y(lanternTop + (capTop - lanternTop) * 0.55), X(0), Y(capTop));
+    ctx.moveTo(X(0), Y(lanternTop + 0.5));
+    ctx.lineTo(X(side * 2.7), Y(lanternTop + 0.5));
+    ctx.quadraticCurveTo(X(side * 2.5), Y(lanternTop + (capTop - lanternTop) * 0.6), X(0), Y(capTop));
     ctx.closePath();
     ctx.fill();
   }
-  gold(ctx, X(-0.08), Y(capTop + 2.6), 0.16 * ppm, 2.6 * K * ppm);
-  ctx.strokeStyle = css(0xd9a93f);
-  ctx.lineWidth = Math.max(1, 0.22 * ppm);
-  ctx.beginPath();
-  ctx.arc(X(0), Y(capTop + 3.6), 0.9 * ppm, Math.PI * 0.25, Math.PI * 1.75, false);
-  ctx.stroke();
-
-  return { canvas, originX: ox, originY: oy };
-}
-
-/* ---------------------------------------------------------------- clock tower */
-
-/** A compressed Makkah Royal Clock Tower: arcaded podium, ribbed patterned shaft, clock band, gold crown and spire. */
-export function paintClockTower(t: ClockTower, ppm: number): Painted {
-  const podiumW = 64;
-  const shaftBase = 34;
-  const shaftTop = 30;
-  const bandW = 50;
-  const total = t.podiumHeight + t.shaftHeight + 28 + t.crownHeight + t.spireHeight + 6;
-  const W = Math.ceil((podiumW + 30) * ppm);
-  const H = Math.ceil((total * K + 12) * ppm);
-  const { canvas, ctx } = createCanvas(W, H);
-  const ox = W / 2;
-  const oy = (total * K + 6) * ppm;
-  const X = (x: number): number => ox + x * ppm;
-  const Y = (hgt: number): number => oy - hgt * K * ppm;
-  const stone = 0xd9c9a3;
-  const stoneLit = 0xe6d9b8;
-  const stoneDark = 0xb9a67c;
-
-  ctx.fillStyle = 'rgba(70,52,28,0.2)';
-  ctx.beginPath();
-  ctx.moveTo(X(-podiumW / 2), oy);
-  ctx.lineTo(X(podiumW / 2), oy);
-  ctx.lineTo(X(podiumW / 2 - 40), oy + 10 * ppm);
-  ctx.lineTo(X(-podiumW / 2 - 40), oy + 10 * ppm);
-  ctx.closePath();
-  ctx.fill();
-
-  // Podium with an arcade.
-  ctx.fillStyle = css(stone);
-  ctx.fillRect(X(-podiumW / 2), Y(t.podiumHeight), podiumW * ppm, t.podiumHeight * K * ppm);
-  ctx.fillStyle = css(stoneDark, 0.6);
-  ctx.fillRect(X(podiumW * 0.22), Y(t.podiumHeight), podiumW * 0.28 * ppm, t.podiumHeight * K * ppm);
-  const arches = 6;
-  for (let i = 0; i < arches; i++) {
-    const cx = -podiumW / 2 + ((i + 0.5) * podiumW) / arches;
-    ctx.fillStyle = 'rgba(60,45,25,0.5)';
-    ctx.beginPath();
-    ctx.moveTo(X(cx - 2.8), Y(0));
-    ctx.lineTo(X(cx - 2.8), Y(14));
-    ctx.quadraticCurveTo(X(cx), Y(21), X(cx + 2.8), Y(14));
-    ctx.lineTo(X(cx + 2.8), Y(0));
-    ctx.closePath();
-    ctx.fill();
-  }
-  gold(ctx, X(-podiumW / 2 - 1), Y(t.podiumHeight + 1.2), (podiumW + 2) * ppm, 1.2 * K * ppm);
-
-  // Shaft with vertical ribs and diamond bands.
-  const shaftBottomH = t.podiumHeight + 1.2;
-  const shaftTopH = t.podiumHeight + t.shaftHeight;
-  const widthAt = (hgt: number): number => shaftBase + (shaftTop - shaftBase) * ((hgt - shaftBottomH) / (shaftTopH - shaftBottomH));
-  const g = ctx.createLinearGradient(X(-shaftBase / 2), 0, X(shaftBase / 2), 0);
-  g.addColorStop(0, css(stoneLit));
-  g.addColorStop(0.62, css(stone));
-  g.addColorStop(1, css(stoneDark));
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.moveTo(X(-shaftBase / 2), Y(shaftBottomH));
-  ctx.lineTo(X(shaftBase / 2), Y(shaftBottomH));
-  ctx.lineTo(X(shaftTop / 2), Y(shaftTopH));
-  ctx.lineTo(X(-shaftTop / 2), Y(shaftTopH));
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(110,90,55,0.25)';
+  ctx.strokeStyle = 'rgba(214,170,70,0.85)';
   ctx.lineWidth = Math.max(1, 0.12 * ppm);
-  for (let i = -3; i <= 3; i++) {
+  for (const side of [-1, 0, 1]) {
     ctx.beginPath();
-    ctx.moveTo(X(i * (shaftBase / 7.5)), Y(shaftBottomH));
-    ctx.lineTo(X(i * (shaftTop / 7.5)), Y(shaftTopH));
+    ctx.moveTo(X(side * 1.2), Y(lanternTop + 0.5));
+    ctx.quadraticCurveTo(X(side * 1.1), Y(lanternTop + (capTop - lanternTop) * 0.62), X(0), Y(capTop));
     ctx.stroke();
   }
-  for (let hgt = shaftBottomH + 6; hgt < shaftTopH - 6; hgt += 14) {
-    const w = widthAt(hgt) / 2 - 2;
-    ctx.fillStyle = 'rgba(90,70,40,0.22)';
-    for (let i = 0; i < 5; i++) {
-      const cx = -w + (i + 0.5) * ((2 * w) / 5);
-      ctx.beginPath();
-      ctx.moveTo(X(cx), Y(hgt));
-      ctx.lineTo(X(cx + (w / 5) * 0.85), Y(hgt + 3));
-      ctx.lineTo(X(cx), Y(hgt + 6));
-      ctx.lineTo(X(cx - (w / 5) * 0.85), Y(hgt + 3));
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-
-  // Clock band and face.
-  const bandBottom = shaftTopH;
-  const bandTop = bandBottom + 28;
-  gold(ctx, X(-bandW / 2 - 1), Y(bandBottom + 1.6), (bandW + 2) * ppm, 1.6 * K * ppm);
-  ctx.fillStyle = css(stone);
-  ctx.fillRect(X(-bandW / 2), Y(bandTop), bandW * ppm, (bandTop - bandBottom - 1.6) * K * ppm);
-  ctx.fillStyle = css(stoneDark, 0.5);
-  ctx.fillRect(X(bandW * 0.2), Y(bandTop), bandW * 0.3 * ppm, (bandTop - bandBottom - 1.6) * K * ppm);
-  const cx = X(0);
-  const cy = Y((bandBottom + bandTop) / 2 + 0.8);
-  const r = 11.5 * ppm;
-  ctx.fillStyle = css(0xb8892f);
+  goldBar(ctx, X(-0.09), Y(capTop + 2.8), 0.18 * ppm, 2.8 * K * ppm);
+  ctx.strokeStyle = '#d9a93f';
+  ctx.lineWidth = Math.max(1.2, 0.26 * ppm);
   ctx.beginPath();
-  ctx.arc(cx, cy, r * 1.08, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = css(0x2f5a52);
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = css(0xf6f3ea);
-  ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.86, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = css(0x2f5a52);
-  ctx.lineWidth = Math.max(1, 0.3 * ppm);
-  for (let i = 0; i < 12; i++) {
-    const a = (Math.PI * 2 * i) / 12;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * r * 0.72, cy + Math.sin(a) * r * 0.72);
-    ctx.lineTo(cx + Math.cos(a) * r * 0.82, cy + Math.sin(a) * r * 0.82);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = css(0x2a2016);
-  ctx.lineWidth = Math.max(1.2, 0.55 * ppm);
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(cx, cy - r * 0.6);
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(cx + r * 0.42, cy + r * 0.14);
-  ctx.stroke();
-
-  // Gold crown, spire and crescent.
-  const crownBottom = bandTop;
-  const crownTop = crownBottom + t.crownHeight;
-  const crownGradient = ctx.createLinearGradient(X(-18), 0, X(18), 0);
-  crownGradient.addColorStop(0, '#e8c56e');
-  crownGradient.addColorStop(0.6, '#c79a3b');
-  crownGradient.addColorStop(1, '#8a6420');
-  ctx.fillStyle = crownGradient;
-  ctx.beginPath();
-  ctx.moveTo(X(-18), Y(crownBottom));
-  ctx.lineTo(X(18), Y(crownBottom));
-  ctx.lineTo(X(12), Y(crownTop));
-  ctx.lineTo(X(-12), Y(crownTop));
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(80,55,15,0.35)';
-  ctx.lineWidth = Math.max(1, 0.15 * ppm);
-  for (let i = -3; i <= 3; i++) {
-    ctx.beginPath();
-    ctx.moveTo(X(i * 5), Y(crownBottom));
-    ctx.lineTo(X(i * 3.4), Y(crownTop));
-    ctx.stroke();
-  }
-  const spireTop = crownTop + t.spireHeight;
-  ctx.fillStyle = crownGradient;
-  ctx.beginPath();
-  ctx.moveTo(X(-8), Y(crownTop));
-  ctx.quadraticCurveTo(X(-3), Y(crownTop + t.spireHeight * 0.55), X(0), Y(spireTop));
-  ctx.quadraticCurveTo(X(3), Y(crownTop + t.spireHeight * 0.55), X(8), Y(crownTop));
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = css(0xd9a93f);
-  ctx.lineWidth = Math.max(1.5, 0.9 * ppm);
-  ctx.beginPath();
-  ctx.arc(X(0), Y(spireTop + 4.4), 3.6 * ppm, Math.PI * 0.2, Math.PI * 1.8, false);
+  ctx.arc(X(0), Y(capTop + 3.8), 0.95 * ppm, Math.PI * 0.25, Math.PI * 1.75, false);
   ctx.stroke();
 
   return { canvas, originX: ox, originY: oy };
 }
 
-/* ---------------------------------------------------------------- hills & sky */
+/* ------------------------------------------------------------------ mountains */
 
-/** A hill silhouette with a light crest, a soft gradient and faint rock layers. Origin: the baseline at x = 0. */
-export function paintHills(ridge: ReadonlyArray<readonly [number, number]>, color: number, ppm: number, depthBelow: number): Painted {
-  const minX = ridge[0][0];
-  const maxX = ridge[ridge.length - 1][0];
-  const maxH = Math.max(...ridge.map((p) => p[1]));
-  const W = Math.ceil((maxX - minX) * ppm);
-  const H = Math.ceil((maxH + depthBelow) * ppm);
+/**
+ * A mountain range seen from far away: rock shaded by the slope toward the sun (upper right), faint rock layers,
+ * a lighter crest, atmospheric haze, and a foot that fades out so it melts into the desert.
+ * Anchor: the foot line at x = 0.
+ */
+export function paintMountain(layer: MountainLayer, ppm: number, hazeColor: number): Painted {
+  const widthM = layer.width;
+  const belowM = 70;
+  const W = Math.ceil(widthM * ppm);
+  const H = Math.ceil((layer.peak + 8 + belowM) * ppm);
+  const baseRow = Math.ceil((layer.peak + 8) * ppm);
   const { canvas, ctx } = createCanvas(W, H);
-  const baseY = maxH * ppm;
-  const X = (x: number): number => (x - minX) * ppm;
-  ctx.fillStyle = verticalGradient(ctx, 0, H, css(shade(color, 0.12)), css(shade(color, -0.04)));
-  ctx.beginPath();
-  ctx.moveTo(X(minX), H);
-  ridge.forEach(([x, h], i) => {
-    const px = X(x);
-    const py = baseY - h * ppm;
-    if (i === 0) ctx.lineTo(px, py);
-    else {
-      const [px0, ph0] = ridge[i - 1];
-      ctx.quadraticCurveTo(X((px0 + x) / 2), baseY - Math.max(h, ph0) * ppm - 2 * ppm, px, py);
+  const image = ctx.createImageData(W, H);
+  const data = image.data;
+
+  const haze = layer.haze;
+  const base = mix(layer.color, hazeColor, haze);
+  const lit = mix(0xf0dcb4, hazeColor, haze * 0.8);
+  const shade = mix(0x6b5a4c, hazeColor, haze * 0.85);
+
+  /** Smooth 2D value noise, used for the rocky surface. */
+  const noise = (x: number, y: number): number => {
+    const ix = Math.floor(x);
+    const iy = Math.floor(y);
+    const fx = smoothstep(0, 1, x - ix);
+    const fy = smoothstep(0, 1, y - iy);
+    const a = hash(ix, iy);
+    const b = hash(ix + 1, iy);
+    const c = hash(ix, iy + 1);
+    const d = hash(ix + 1, iy + 1);
+    return a + (b - a) * fx + (c - a) * fy + (a - b - c + d) * fx * fy;
+  };
+
+  for (let px = 0; px < W; px++) {
+    const xm = px / ppm - widthM / 2;
+    const crest = ridgeHeight(xm, layer.seed, layer.peak) + (noise(xm / 5, layer.seed) - 0.5) * layer.peak * 0.05;
+    const slope = (ridgeHeight(xm + 6, layer.seed, layer.peak) - ridgeHeight(xm - 6, layer.seed, layer.peak)) / 12;
+    const crestRow = baseRow - crest * ppm;
+    for (let py = Math.max(0, Math.floor(crestRow)); py < H; py++) {
+      const ym = py / ppm;
+      const depthM = (py - crestRow) / ppm;
+      // Gullies run diagonally down the slopes; their lit side faces the sun on the right.
+      const u = xm + depthM * (slope >= 0 ? -0.9 : 0.9);
+      const gully = noise(u / 16 + layer.seed, ym / 34);
+      const gullyNext = noise((u + 2.5) / 16 + layer.seed, ym / 34);
+      const relief = (gully - gullyNext) * 3.2;
+      const rock = noise(xm / 4, ym / 2.5) - 0.5;
+      // The broad slope matters near the ridge and fades into general ground lower down.
+      const broad = -slope * 0.9 * Math.max(0, 1 - depthM / (layer.peak * 0.7));
+      const crestLight = Math.max(0, 1 - depthM / 3) * 0.25;
+      const light = Math.max(0, Math.min(1, 0.55 + broad + relief * 0.5 + rock * 0.22 + crestLight));
+      const tone = light >= 0.55 ? mix(base, lit, (light - 0.55) / 0.45) : mix(base, shade, (0.55 - light) / 0.55);
+      const fade = 1 - smoothstep(baseRow - layer.peak * 0.12 * ppm, H, py);
+      const i = (py * W + px) * 4;
+      data[i] = (tone >> 16) & 255;
+      data[i + 1] = (tone >> 8) & 255;
+      data[i + 2] = tone & 255;
+      data[i + 3] = Math.round(255 * fade);
     }
-  });
-  ctx.lineTo(X(maxX), H);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = css(shade(color, 0.3), 0.7);
-  ctx.lineWidth = Math.max(1, 0.4 * ppm);
-  ctx.stroke();
-  ctx.strokeStyle = css(shade(color, -0.1), 0.35);
-  ctx.lineWidth = Math.max(1, 0.25 * ppm);
-  for (let i = 1; i <= 3; i++) {
-    ctx.beginPath();
-    ctx.moveTo(0, baseY + i * 7 * ppm * 0.4);
-    ctx.lineTo(W, baseY + i * 7 * ppm * 0.4);
-    ctx.stroke();
   }
-  return { canvas, originX: -minX * ppm, originY: baseY };
+  ctx.putImageData(image, 0, 0);
+  return { canvas, originX: W / 2, originY: baseRow };
 }
 
-/** Sky gradient: deep blue overhead, soft haze at the horizon (it matches the ground color there). */
-export function paintSkyGradient(horizonColor: number): HTMLCanvasElement {
+/* --------------------------------------------------------------------- desert */
+
+/** Soft sand with gentle dunes, fine grain, scattered stones and dry tufts. Anchor: the canvas center. */
+export function paintDesert(widthM: number, heightM: number, ppm: number): Painted {
+  const W = Math.ceil(widthM * ppm);
+  const H = Math.ceil(heightM * ppm);
+  const { canvas, ctx } = createCanvas(W, H);
+  const image = ctx.createImageData(W, H);
+  const data = image.data;
+  const far = 0xd2c3a0;
+  const mid = 0xe6dabb;
+  const near = 0xe2d4b1;
+  for (let py = 0; py < H; py++) {
+    const t = py / H;
+    const rowBase = t < 0.28 ? mix(far, mid, smoothstep(0, 0.28, t)) : mix(mid, near, smoothstep(0.28, 1, t));
+    for (let px = 0; px < W; px++) {
+      const xm = px / ppm;
+      const ym = py / ppm;
+      const dune = Math.sin(ym * 0.075 + Math.sin(xm * 0.017) * 3.1 + Math.sin(xm * 0.0043) * 6) * 0.5 + 0.5;
+      const dune2 = Math.sin(ym * 0.031 - xm * 0.009 + 1.7) * 0.5 + 0.5;
+      const grain = (hash(px, py) - 0.5) * 0.035;
+      const light = 1 + (dune - 0.5) * 0.07 + (dune2 - 0.5) * 0.05 + grain;
+      const r = Math.min(255, ((rowBase >> 16) & 255) * light);
+      const g = Math.min(255, ((rowBase >> 8) & 255) * light);
+      const b = Math.min(255, (rowBase & 255) * light * 0.99);
+      const i = (py * W + px) * 4;
+      data[i] = r;
+      data[i + 1] = g;
+      data[i + 2] = b;
+      data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+
+  const rng = mulberry32(2025);
+  for (let i = 0; i < 160; i++) {
+    const x = rng() * W;
+    const y = rng() * H;
+    const r = (0.4 + rng() * 1.1) * ppm;
+    ctx.fillStyle = 'rgba(90,72,48,0.28)';
+    ctx.beginPath();
+    ctx.ellipse(x + r * 0.35, y + r * 0.4, r * 1.1, r * 0.55, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = `rgb(${150 + Math.floor(rng() * 30)},${130 + Math.floor(rng() * 25)},${100 + Math.floor(rng() * 20)})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * 0.65, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,245,220,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(x - r * 0.25, y - r * 0.2, r * 0.45, r * 0.22, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 70; i++) {
+    const x = rng() * W;
+    const y = rng() * H;
+    ctx.strokeStyle = rng() < 0.5 ? 'rgba(120,112,70,0.55)' : 'rgba(150,130,80,0.5)';
+    ctx.lineWidth = Math.max(1, 0.16 * ppm);
+    for (let s = 0; s < 6; s++) {
+      const a = -Math.PI / 2 + (s - 2.5) * 0.35;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + Math.cos(a) * 1.1 * ppm, y + Math.sin(a) * 1.1 * ppm);
+      ctx.stroke();
+    }
+  }
+  return { canvas, originX: W / 2, originY: H / 2 };
+}
+
+/* ---------------------------------------------------------------------- plaza */
+
+/** The paved plaza around the mosque: warm marble with an eight-pointed-star tile pattern and a stone border. */
+export function paintPlaza(outline: readonly Point[], ppm: number): Painted {
+  const xs = outline.map((p) => p.x);
+  const ys = outline.map((p) => p.y);
+  const pad = 3;
+  const minX = Math.min(...xs) - pad;
+  const minY = Math.min(...ys) - pad;
+  const W = Math.ceil((Math.max(...xs) + pad - minX) * ppm);
+  const H = Math.ceil((Math.max(...ys) + pad - minY) * ppm);
+  const { canvas, ctx } = createCanvas(W, H);
+
+  const tileM = 7;
+  const tile = createCanvas(Math.round(tileM * ppm), Math.round(tileM * ppm));
+  const t = tile.ctx;
+  const s = tileM * ppm;
+  t.fillStyle = '#f4eddb';
+  t.fillRect(0, 0, s, s);
+  t.strokeStyle = 'rgba(190,168,118,0.28)';
+  t.lineWidth = Math.max(1, 0.1 * ppm);
+  t.strokeRect(0.5, 0.5, s - 1, s - 1);
+  for (let rot = 0; rot < 2; rot++) {
+    t.save();
+    t.translate(s / 2, s / 2);
+    t.rotate((rot * Math.PI) / 4);
+    t.strokeRect(-s * 0.3, -s * 0.3, s * 0.6, s * 0.6);
+    t.restore();
+  }
+  t.fillStyle = 'rgba(214,190,130,0.18)';
+  t.beginPath();
+  t.arc(s / 2, s / 2, s * 0.09, 0, Math.PI * 2);
+  t.fill();
+  for (const [cx, cy] of [[0, 0], [s, 0], [0, s], [s, s]]) {
+    t.fillStyle = 'rgba(214,190,130,0.16)';
+    t.beginPath();
+    t.moveTo(cx, cy - s * 0.12);
+    t.lineTo(cx + s * 0.12, cy);
+    t.lineTo(cx, cy + s * 0.12);
+    t.lineTo(cx - s * 0.12, cy);
+    t.closePath();
+    t.fill();
+  }
+
+  const path = (): void => {
+    ctx.beginPath();
+    outline.forEach((p, i) => {
+      const x = (p.x - minX) * ppm;
+      const y = (p.y - minY) * ppm;
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+  };
+  path();
+  ctx.save();
+  ctx.clip();
+  const pattern = ctx.createPattern(tile.canvas, 'repeat');
+  if (pattern) {
+    ctx.fillStyle = pattern;
+    ctx.fillRect(0, 0, W, H);
+  }
+  // A slightly deeper tone at the outer edge, fading toward the mosque.
+  path();
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = 'rgba(190,165,110,0.38)';
+  ctx.lineWidth = 7 * ppm;
+  ctx.stroke();
+  ctx.restore();
+  path();
+  ctx.strokeStyle = '#cdbb8e';
+  ctx.lineWidth = 1.1 * ppm;
+  ctx.stroke();
+  path();
+  ctx.strokeStyle = 'rgba(255,250,235,0.7)';
+  ctx.lineWidth = 0.4 * ppm;
+  ctx.stroke();
+  return { canvas, originX: -minX * ppm, originY: -minY * ppm };
+}
+
+/* ------------------------------------------------------------------- sky, sun */
+
+export type SkyKind = 'day' | 'night' | 'dusk';
+
+/** A vertical sky gradient. Day: blue to haze. Night: deep blue to a faint glow. Dusk: transparent to warm orange. */
+export function paintSkyGradient(kind: SkyKind, horizonColor: number): HTMLCanvasElement {
   const { canvas, ctx } = createCanvas(4, 512);
   const g = ctx.createLinearGradient(0, 0, 0, 512);
-  g.addColorStop(0, '#3f86cf');
-  g.addColorStop(0.4, '#6aaee3');
-  g.addColorStop(0.78, '#a9d0ec');
-  g.addColorStop(1, css(horizonColor));
+  if (kind === 'day') {
+    g.addColorStop(0, '#3f86cf');
+    g.addColorStop(0.4, '#6aaee3');
+    g.addColorStop(0.78, '#a9d0ec');
+    g.addColorStop(1, css(horizonColor));
+  } else if (kind === 'night') {
+    g.addColorStop(0, '#2a4690');
+    g.addColorStop(0.5, '#41609f');
+    g.addColorStop(0.85, '#6f84b4');
+    g.addColorStop(1, '#a1a6bd');
+  } else {
+    g.addColorStop(0, 'rgba(255,150,80,0)');
+    g.addColorStop(0.55, 'rgba(255,150,90,0.25)');
+    g.addColorStop(0.85, 'rgba(255,138,70,0.75)');
+    g.addColorStop(1, 'rgba(255,196,120,0.95)');
+  }
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 4, 512);
   return canvas;
@@ -553,5 +514,36 @@ export function paintCloud(seed: number): HTMLCanvasElement {
   shadow.addColorStop(1, 'rgba(160,185,215,0.5)');
   ctx.fillStyle = shadow;
   ctx.fillRect(0, 0, 256, 96);
+  return canvas;
+}
+
+/** A soft round glow (sun, moon halo, lamps). */
+export function paintGlow(r: number, g: number, b: number, size = 256): HTMLCanvasElement {
+  const { canvas, ctx } = createCanvas(size, size);
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, `rgba(${r},${g},${b},0.95)`);
+  grad.addColorStop(0.3, `rgba(${r},${g},${b},0.45)`);
+  grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  return canvas;
+}
+
+/** The moon: a pale disc with soft craters and a lit edge. */
+export function paintMoon(): HTMLCanvasElement {
+  const { canvas, ctx } = createCanvas(128, 128);
+  const g = ctx.createRadialGradient(54, 54, 4, 64, 64, 46);
+  g.addColorStop(0, '#fffdf2');
+  g.addColorStop(1, '#d9d6c6');
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(64, 64, 42, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(150,146,130,0.28)';
+  for (const [x, y, r] of [[50, 54, 9], [78, 70, 12], [62, 84, 6], [74, 46, 5]]) {
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
   return canvas;
 }
