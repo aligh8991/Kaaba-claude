@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { eventBus } from '../../core/eventBus';
+import { audioEngine } from '../../audio/AudioEngine';
 import { Player } from '../entities/Player';
 import { InteractionTracker, type Interactable } from '../interaction/InteractionTracker';
 import { loadAppearance } from '../../settings/storage';
@@ -67,6 +68,8 @@ export class InteriorScene extends Phaser.Scene {
 
     this.people = createRoomPeople(this, room, this.grid);
     this.player = new Player(this, { x: 0, y: d - 3.6 }, loadAppearance());
+    this.player.onStep = () => audioEngine.footstep('wood');
+    audioEngine.setPlace('interior');
     this.tracker = new InteractionTracker(this.buildInteractables());
 
     this.fitCamera();
