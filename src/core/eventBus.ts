@@ -1,3 +1,4 @@
+import type { TimeMode } from '../game/world/timeOfDay';
 import type { MessageKey } from '../i18n/locales/en';
 
 /** What the "interact" button should offer right now. */
@@ -26,6 +27,8 @@ interface EventMap {
   'interaction:available': InteractionPrompt | null;
   /** UI -> World: the player tapped the interact button. */
   'interaction:activate': null;
+  /** UI -> World: the player chose automatic, day or night lighting. */
+  'time:mode': TimeMode;
   /** World -> UI: open a content panel. */
   'content:open': ContentRequest;
 }
