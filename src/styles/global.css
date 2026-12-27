@@ -169,6 +169,18 @@ body {
   box-shadow: 0 4px 14px rgba(23, 19, 15, 0.25);
 }
 
+.time-btn {
+  position: absolute;
+  inset-inline-end: 12px;
+  top: calc(72px + env(safe-area-inset-top, 0px));
+  z-index: 5;
+  width: 48px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .recenter-btn {
   position: absolute;
   inset-inline: 0;
@@ -320,6 +332,31 @@ body {
   border-color: var(--teal);
   background: var(--teal);
   color: var(--cream);
+}
+
+/* Sound controls */
+.sound-row {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.sound-row input[type='range'] {
+  width: 100%;
+  accent-color: var(--teal);
+  min-height: var(--tap);
+}
+
+.sound-row__toggle {
+  min-width: 64px;
+  text-align: center;
+  padding-inline: 10px;
+}
+
+.panel {
+  max-height: 90dvh;
+  overflow-y: auto;
 }
 
 /* Landscape notice */
