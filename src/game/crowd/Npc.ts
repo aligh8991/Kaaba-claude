@@ -2,14 +2,13 @@ import type Phaser from 'phaser';
 import type { Appearance } from '../character/appearance';
 import { Person } from '../entities/Person';
 import { advance } from '../entities/movement';
-import { PIXEL_RATIO } from '../render/pixelRatio';
 import { findPath } from '../world/pathfinding';
 import type { NavGrid } from '../world/NavGrid';
 import type { Point } from '../world/worldData';
 import { WANDER_PAUSE_RANGE, ringPoint } from './crowd';
 
-/** Crowd members stay small; the player is the one made easy to spot. */
-const MIN_SCREEN_HEIGHT_PX = 13 * PIXEL_RATIO;
+/** People are always drawn at their true size (no enlarging when zoomed out). */
+const MIN_SCREEN_HEIGHT_PX = 0;
 
 /** A person who only adds atmosphere: they never talk, react, or block anything. */
 export interface Npc {
