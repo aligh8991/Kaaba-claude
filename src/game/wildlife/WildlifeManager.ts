@@ -1,18 +1,15 @@
 import Phaser from 'phaser';
 import { mulberry32 } from '../art/pixelUtils';
 import { WALL_VIEW_SCALE } from '../art/kaabaArt';
-import { PIXEL_RATIO } from '../render/pixelRatio';
 import type { NavGrid } from '../world/NavGrid';
 import { COURTYARD_OUTLINE, type Point } from '../world/worldData';
 
 /**
- * Pigeons on the ground (they scatter when you come close), birds circling high above, and butterflies drifting
- * over the floor. All are scenery: they never block anything.
+ * Pigeons on the ground (they scatter when you come close) and butterflies drifting over the floor. All are scenery: they never block anything.
  */
 
 const K = WALL_VIEW_SCALE;
 const PIGEON_COUNT = 18;
-const BIRD_COUNT = 9;
 const BUTTERFLY_COUNT = 12;
 const SCARE_DISTANCE_M = 5;
 const BUTTERFLY_COLORS = [0xf2c14e, 0xf4f1e6, 0xe58a3c, 0x9fc5e8, 0xd96a6a] as const;
@@ -20,9 +17,6 @@ const BUTTERFLY_COLORS = [0xf2c14e, 0xf4f1e6, 0xe58a3c, 0x9fc5e8, 0xd96a6a] as c
 const SKY_DEPTH = 5000;
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
-
-/** Smallest on-screen size of a creature, in device pixels, so it stays visible when zoomed out. */
-const scaleFor = (zoom: number, sizeM: number, minPx: number): number => Math.max(1, (minPx * PIXEL_RATIO) / (zoom * sizeM));
 
 interface Creature {
   update(deltaMs: number, zoom: number, player: Point): void;
@@ -84,9 +78,9 @@ class Pigeon implements Creature {
     this.root = scene.add.container(start.x, start.y, [pigeonBody(scene), this.wing]);
   }
 
-  update(deltaMs: number, zoom: number, player: Point): void {
+  update(deltaMs: number, _zoom: number, player: Point): void {
     const dt = deltaMs / 1000;
-    const s = scaleFor(zoom, 0.4, 7);
+    const s = 1;
     this.phase += dt * 9;
 
     if (this.state === 'ground') {
@@ -162,54 +156,6 @@ class Pigeon implements Creature {
   }
 }
 
-class Bird implements Creature {
-  private readonly shadow: Phaser.GameObjects.Ellipse;
-  private readonly root: Phaser.GameObjects.Container;
-  private readonly left: Phaser.GameObjects.Graphics;
-  private readonly right: Phaser.GameObjects.Graphics;
-  private angle: number;
-  private flap = Math.random() * 6;
-
-  constructor(
-    scene: Phaser.Scene,
-    private readonly cx: number,
-    private readonly cy: number,
-    private readonly radius: number,
-    private readonly height: number,
-    private readonly speed: number,
-    private readonly direction: 1 | -1,
-    startAngle: number,
-  ) {
-    this.angle = startAngle;
-    const body = scene.add.graphics();
-    body.fillStyle(0x3b3f47, 1);
-    body.fillEllipse(0, 0, 0.7, 0.2);
-    body.fillTriangle(-0.3, 0, -0.62, -0.08, -0.62, 0.08);
-    body.fillCircle(0.34, -0.02, 0.07);
-    this.left = wingShape(scene, 0x2c3037, [0, 0, -0.1, -0.08, -0.95, -0.34, -0.8, 0.04]);
-    this.right = wingShape(scene, 0x2c3037, [0, 0, 0.1, -0.08, 0.95, -0.34, 0.8, 0.04]);
-    this.root = scene.add.container(0, 0, [this.left, this.right, body]);
-    this.shadow = scene.add.ellipse(0, 0, 1.4, 0.4, 0x000000, 0.1);
-  }
-
-  update(deltaMs: number, zoom: number): void {
-    const dt = deltaMs / 1000;
-    this.angle += this.direction * (this.speed / this.radius) * dt;
-    this.flap += dt * 7;
-    const x = this.cx + Math.cos(this.angle) * this.radius;
-    const y = this.cy + Math.sin(this.angle) * this.radius * 0.7;
-    const heading = -Math.sin(this.angle) * this.direction; // horizontal direction of travel
-    const s = scaleFor(zoom, 1.6, 11);
-    this.root.setScale(s * (heading >= 0 ? 1 : -1), s);
-    const wingAngle = Math.sin(this.flap);
-    this.left.setScale(1, wingAngle);
-    this.right.setScale(1, wingAngle);
-    this.root.setPosition(x, y - this.height * K);
-    this.root.setDepth(SKY_DEPTH + y);
-    this.shadow.setPosition(x, y).setScale(s);
-  }
-}
-
 class Butterfly implements Creature {
   private readonly root: Phaser.GameObjects.Container;
   private readonly wings: Phaser.GameObjects.Container;
@@ -245,7 +191,7 @@ class Butterfly implements Creature {
     this.root = scene.add.container(start.x, start.y, [this.wings, body]);
   }
 
-  update(deltaMs: number, zoom: number): void {
+  update(deltaMs: number, _zoom: number): void {
     const dt = deltaMs / 1000;
     this.phase += dt * 16;
     this.heading += (this.rng() - 0.5) * 4 * dt;
@@ -259,7 +205,7 @@ class Butterfly implements Creature {
       this.heading += Math.PI * (0.6 + this.rng() * 0.8);
     }
     this.height = lerp(this.height, 0.7 + (Math.sin(this.phase * 0.2) + 1) * 0.7, 0.02);
-    const s = scaleFor(zoom, 0.4, 6);
+    const s = 1;
     this.wings.setScale(Math.max(0.15, Math.abs(Math.sin(this.phase))), 1);
     this.root.setScale(s);
     this.root.setPosition(this.x, this.y - this.height * K);
@@ -290,10 +236,6 @@ export class WildlifeManager {
         const p = { x: centre.x + (rng() - 0.5) * 3, y: centre.y + (rng() - 0.5) * 3 };
         this.creatures.push(new Pigeon(scene, grid.isWalkablePoint(p) ? p : centre, grid, rng, pickSpot));
       }
-    }
-    for (let i = 0; i < BIRD_COUNT; i++) {
-      const direction: 1 | -1 = rng() < 0.5 ? 1 : -1;
-      this.creatures.push(new Bird(scene, 0, -10, 35 + rng() * 85, 22 + rng() * 26, 7 + rng() * 5, direction, rng() * Math.PI * 2));
     }
     for (let i = 0; i < BUTTERFLY_COUNT; i++) {
       this.creatures.push(new Butterfly(scene, pickSpot(), grid, rng, BUTTERFLY_COLORS[i % BUTTERFLY_COLORS.length]));
